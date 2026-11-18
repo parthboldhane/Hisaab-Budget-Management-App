@@ -1,8 +1,8 @@
 # HISAAB
 
-[Download the Android ARM64 debug preview](https://github.com/parthboldhane/Hisaab-Budget-Management-App/releases/download/v1.0.0-preview.1/hisaab-debug-arm64.apk)
+[HISAAB APK Download (ARM64 Debug Preview)](https://github.com/parthboldhane/Hisaab-Budget-Management-App/releases/download/v1.0.0-preview.1/hisaab-debug-arm64.apk)
 
-> **Testing build only:** this is a debug APK, not a production or Play Store release. Downloading from this private repository requires collaborator access.
+> **Testing build only:** this is a debug APK, not a production or Play Store release. Sign in to GitHub with an account that has collaborator access; private repositories return 404 to signed-out users.
 
 HISAAB is an Android-first, offline-first, local-only personal finance application. All core product behavior must work without internet access, without a backend, and without account registration or cloud sync.
 
