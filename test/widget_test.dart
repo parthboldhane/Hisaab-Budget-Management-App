@@ -4,19 +4,36 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisaab/app/app.dart';
+import 'package:hisaab/core/data/app_database.dart';
+import 'package:hisaab/core/data/backend_providers.dart';
 import 'package:hisaab/core/widgets/app_bottom_navigation.dart';
 import 'package:hisaab/features/profile/presentation/profile_screen.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 void main() {
+  setUpAll(() => initializeDateFormatting('en_IN'));
+
   Future<void> pumpApp(WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: HisaabApp()));
+    final database = AppDatabase.forTesting();
+    addTearDown(database.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          localDatabaseProvider.overrideWith((ref) async => database),
+        ],
+        child: const HisaabApp(),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
   testWidgets('the app starts on Home', (tester) async {
     await pumpApp(tester);
 
-    expect(find.text('Your finances, clearly.'), findsOneWidget);
+    expect(
+      find.text('A clear view of your money, based on your local records.'),
+      findsOneWidget,
+    );
     expect(_navigationBar(tester).selectedIndex, 0);
   });
 
@@ -44,24 +61,27 @@ void main() {
       expect(_navigationBar(tester).selectedIndex, index);
     }
 
-    expect(find.text('Choose how HISAAB looks.'), findsOneWidget);
+    expect(
+      find.text('Manage local accounts, preferences, and your on-device data.'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('Quick Add explains the later-phase choices', (tester) async {
+  testWidgets('Quick Add opens a real local transaction form', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('quick-add-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Expense').last, findsOneWidget);
-    expect(find.text('Income').last, findsOneWidget);
-    expect(find.text('Transfer').last, findsOneWidget);
-    expect(
-      find.text(
-        'These entry types are planned for a later feature phase. '
-        'Nothing will be saved here yet.',
-      ),
-      findsOneWidget,
+    expect(find.byKey(const Key('quick-add-expense')), findsOneWidget);
+    expect(find.byKey(const Key('quick-add-income')), findsOneWidget);
+    expect(find.byKey(const Key('quick-add-transfer')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('quick-add-expense')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('transaction-amount-field')), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const Key('save-transaction-button')),
     );
+    expect(find.byKey(const Key('save-transaction-button')), findsOneWidget);
   });
 
   testWidgets('theme selection updates app state and survives navigation', (
@@ -108,6 +128,8 @@ void main() {
       'intl',
       'csv',
       'crypto',
+      'file_picker',
+      'share_plus',
     });
 
     for (final manifestPath in <String>[
