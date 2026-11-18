@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../design/hisaab_spacing.dart';
 
@@ -25,15 +26,7 @@ Future<void> showQuickAddSheet(BuildContext context) {
       child: _QuickAddSheet(
         onSelect: (label) {
           Navigator.of(sheetContext).pop();
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(
-                content: Text(
-                  '$label entry will be introduced in a later feature phase.',
-                ),
-              ),
-            );
+          context.push('/transactions/new?kind=${label.toLowerCase()}');
         },
       ),
     ),
@@ -63,8 +56,8 @@ class _QuickAddSheet extends StatelessWidget {
           Text('Quick add', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: HisaabSpacing.sm),
           Text(
-            'These entry types are planned for a later feature phase. '
-            'Nothing will be saved here yet.',
+            'Record a transaction locally. Only a successful save changes '
+            'your ledger.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: HisaabSpacing.md),
@@ -108,11 +101,12 @@ class _QuickAddChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
+      key: Key('quick-add-${label.toLowerCase()}'),
       minTileHeight: HisaabSpacing.minTouchTarget,
       contentPadding: EdgeInsets.zero,
       leading: Icon(icon, color: color),
       title: Text(label),
-      subtitle: const Text('Introduced in a later feature phase'),
+      subtitle: const Text('Enter details and save on this device'),
       onTap: onTap,
     );
   }

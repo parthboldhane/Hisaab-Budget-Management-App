@@ -28,9 +28,12 @@ class ErrorState extends StatelessWidget {
             Icon(Icons.error_outline_rounded, color: colors.error),
             const SizedBox(height: HisaabSpacing.sm),
             Text(message, style: Theme.of(context).textTheme.bodyMedium),
-            if (onRetry case final retry?) ...<Widget>[
+            if (onRetry != null) ...<Widget>[
               const SizedBox(height: HisaabSpacing.md),
-              OutlinedButton(onPressed: retry, child: const Text('Try again')),
+              OutlinedButton(
+                onPressed: onRetry,
+                child: const Text('Try again'),
+              ),
             ],
           ],
         ),
