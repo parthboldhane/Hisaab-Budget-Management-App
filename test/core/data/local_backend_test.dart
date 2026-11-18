@@ -181,6 +181,45 @@ void main() {
   );
 
   test(
+    'account detail edits opening balance without replacing ledger effects',
+    () async {
+      final account = await repository.createAccount(
+        const AccountInput(
+          name: 'Cash',
+          kind: 'cash',
+          currencyCode: 'INR',
+          openingBalanceMinor: 1000,
+        ),
+      );
+      await repository.createTransaction(
+        entry(
+          kind: LedgerKind.income,
+          amount: 500,
+          accountId: account.accountId,
+          at: utc(2025, 2, 1),
+        ),
+      );
+      final detail = await repository.getAccount(account.accountId);
+      expect(detail?.openingBalanceMinor, 1000);
+      expect(detail?.balanceMinor, 1500);
+      await repository.updateAccount(
+        account.accountId,
+        const AccountInput(
+          name: 'Wallet',
+          kind: 'wallet',
+          currencyCode: 'INR',
+          openingBalanceMinor: 2000,
+        ),
+      );
+      final updated = await repository.getAccount(account.accountId);
+      expect(updated?.name, 'Wallet');
+      expect(updated?.kind, 'wallet');
+      expect(updated?.openingBalanceMinor, 2000);
+      expect(updated?.balanceMinor, 2500);
+    },
+  );
+
+  test(
     'editing and deleting refresh ledger-derived balances and reports',
     () async {
       final account = await repository.createAccount(
@@ -285,6 +324,74 @@ void main() {
     },
   );
 
+  test(
+    'marking an imported candidate duplicate links its transaction atomically',
+    () async {
+      final account = await repository.createAccount(
+        const AccountInput(name: 'Bank', kind: 'bank', currencyCode: 'INR'),
+      );
+      final existing = await repository.createTransaction(
+        entry(
+          kind: LedgerKind.expense,
+          amount: 1299,
+          accountId: account.accountId,
+          at: utc(2025, 7, 1, 10),
+        ),
+      );
+      final temp = await Directory.systemTemp.createTemp('hisaab-duplicate-');
+      final files = LocalFileServices(
+        database: database,
+        transactions: repository,
+        candidates: repository,
+        directoryProvider: () async => temp,
+      );
+      const csv =
+          'kind,amount_minor,currency_code,occurred_at,occurred_local_offset_minutes,occurred_timezone_id,local_date_key,description\n'
+          'expense,1299,INR,2025-07-01T10:00:00Z,0,UTC,2025-07-01,Groceries\n';
+      final preview = await files.previewCsv(csv, accountId: account.accountId);
+      final result = await files.commitCsvPreview(preview, <int>{
+        preview.rows.single.rowNumber,
+      });
+      final candidateId = result.candidateIds.single;
+      await repository.markCandidateDuplicate(
+        candidateId,
+        transactionId: existing.id,
+      );
+      final candidateRow = await (database.select(
+        database.detectedTransactionCandidates,
+      )..where((row) => row.id.equals(candidateId))).getSingle();
+      final importRow = await (database.select(
+        database.importRows,
+      )..where((row) => row.candidateId.equals(candidateId))).getSingle();
+      expect(candidateRow.candidateState, enumValue(CandidateState.ignored));
+      expect(candidateRow.duplicateOfTransactionId, existing.id);
+      expect(importRow.userDecision, 'rejected');
+      expect(importRow.duplicateOfTransactionId, existing.id);
+
+      final anotherCandidate = await repository.submitCandidate(
+        candidate(
+          accountId: account.accountId,
+          amount: 999,
+          at: utc(2025, 7, 2),
+        ),
+      );
+      await expectLater(
+        repository.markCandidateDuplicate(
+          anotherCandidate.id,
+          transactionId: 'missing',
+        ),
+        throwsA(isA<RecordNotFoundException>()),
+      );
+      expect(
+        (await repository.listCandidates())
+            .singleWhere((item) => item.id == anotherCandidate.id)
+            .state,
+        CandidateState.needsReview,
+      );
+      await temp.delete(recursive: true);
+    },
+  );
+
   test('ignored candidate never affects balances or reports', () async {
     final account = await repository.createAccount(
       const AccountInput(name: 'Cash', kind: 'cash', currencyCode: 'INR'),
@@ -308,6 +415,34 @@ void main() {
       0,
     );
   });
+
+  test(
+    'unassigned notification candidates remain review-only until corrected',
+    () async {
+      final at = utc(2025, 4, 6);
+      final review = await repository.submitCandidate(
+        NormalizedCandidateInput(
+          source: TransactionSource.notification,
+          kind: LedgerKind.expense,
+          amountMinor: 2400,
+          currencyCode: 'INR',
+          occurredAtUtc: at,
+          localDateKey: '2025-04-06',
+          status: TransactionStatus.pending,
+          occurredLocalOffsetMinutes: 0,
+        ),
+      );
+      expect(review.state, CandidateState.needsReview);
+      await expectLater(
+        repository.confirmCandidate(review.id),
+        throwsA(isA<ValidationException>()),
+      );
+      expect(
+        await repository.listTransactions(const TransactionFilter()),
+        isEmpty,
+      );
+    },
+  );
 
   test('reports preserve stored local date across month rollover', () async {
     final account = await repository.createAccount(
@@ -449,6 +584,115 @@ void main() {
         (budget) => budget.allocationGroup == AllocationGroup.needs,
       );
       expect(await repository.getBudgetActualMinor(needs.id), 20000);
+    },
+  );
+
+  test(
+    'fixed budgets and savings goals can be updated without replacing history',
+    () async {
+      final categories = await repository.listCategories(
+        kind: LedgerKind.expense,
+      );
+      final budgetId = await repository.createFixedBudget(
+        BudgetInput(
+          periodType: BudgetPeriod.monthly,
+          periodKey: '2025-08',
+          mode: BudgetMode.fixedAmount,
+          currencyCode: 'INR',
+          categoryId: categories.first.id,
+          limitMinor: 10000,
+        ),
+      );
+      await repository.updateFixedBudget(
+        budgetId,
+        BudgetInput(
+          periodType: BudgetPeriod.monthly,
+          periodKey: '2025-08',
+          mode: BudgetMode.fixedAmount,
+          currencyCode: 'INR',
+          categoryId: categories.first.id,
+          limitMinor: 20000,
+          alertThresholdMinor: 15000,
+        ),
+      );
+      final budget = (await repository.listBudgets(
+        periodType: BudgetPeriod.monthly,
+        periodKey: '2025-08',
+      )).single;
+      expect(budget.id, budgetId);
+      expect(budget.limitMinor, 20000);
+      expect(budget.alertThresholdMinor, 15000);
+
+      final goalId = await repository.createSavingsGoal(
+        const SavingsGoalInput(
+          name: 'Trip',
+          targetMinor: 50000,
+          currencyCode: 'INR',
+        ),
+      );
+      await repository.recordSavingsContribution(
+        SavingsContributionInput(
+          goalId: goalId,
+          amountMinor: 1000,
+          currencyCode: 'INR',
+          occurredAt: utc(2025, 8, 1),
+        ),
+      );
+      await repository.updateSavingsGoal(
+        goalId,
+        const SavingsGoalInput(
+          name: 'Long trip',
+          targetMinor: 75000,
+          currencyCode: 'INR',
+        ),
+      );
+      final goal = (await repository.listSavingsGoals()).single;
+      expect(goal.name, 'Long trip');
+      expect(goal.targetMinor, 75000);
+      expect(goal.contributedMinor, 1000);
+    },
+  );
+
+  test(
+    'subcategories can be renamed while transaction references stay stable',
+    () async {
+      final category = (await repository.listCategories(
+        kind: LedgerKind.expense,
+      )).first;
+      final subcategoryId = await repository.createSubcategory(
+        categoryId: category.id,
+        name: 'Produce',
+      );
+      final account = await repository.createAccount(
+        const AccountInput(name: 'Cash', kind: 'cash', currencyCode: 'INR'),
+      );
+      final transaction = await repository.createTransaction(
+        TransactionInput(
+          kind: LedgerKind.expense,
+          amountMinor: 100,
+          currencyCode: 'INR',
+          occurredAtUtc: utc(2025, 9, 1),
+          localDateKey: '2025-09-01',
+          status: TransactionStatus.successful,
+          accountId: account.accountId,
+          categoryId: category.id,
+          subcategoryId: subcategoryId,
+          occurredLocalOffsetMinutes: 0,
+        ),
+      );
+      await repository.updateSubcategory(subcategoryId, 'Fresh produce');
+      expect(
+        (await repository.listSubcategories(category.id)).single.name,
+        'Fresh produce',
+      );
+      expect(
+        (await repository.getTransaction(transaction.id))?.subcategoryId,
+        subcategoryId,
+      );
+      await expectLater(
+        repository.updateSubcategory(subcategoryId, '  '),
+        throwsA(isA<ValidationException>()),
+      );
     },
   );
 
@@ -623,13 +867,14 @@ void main() {
   });
 
   test(
-    'tracking adapter reports unavailable without a listener implementation',
+    'tracking adapter reflects granted, denied, and revoked access',
     () async {
       const channel = MethodChannel('com.hisaab.local/notifications');
+      var status = 'granted';
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'trackingAvailable') return false;
-            if (call.method == 'permissionStatus') return 'denied';
+            if (call.method == 'trackingAvailable') return true;
+            if (call.method == 'permissionStatus') return status;
             return null;
           });
       final adapter = MethodChannelNotificationTrackingAdapter(
@@ -638,8 +883,70 @@ void main() {
       );
       expect(
         await adapter.getPermissionState(),
-        TrackingPermissionState.unavailable,
+        TrackingPermissionState.granted,
       );
+      status = 'denied';
+      expect(
+        await adapter.getPermissionState(),
+        TrackingPermissionState.denied,
+      );
+      status = 'denied';
+      expect(
+        await adapter.getPermissionState(),
+        TrackingPermissionState.denied,
+        reason: 'Revoked Android access is surfaced as denied on re-check.',
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    },
+  );
+
+  test(
+    'notification handoff decodes candidate metadata and acknowledges locally',
+    () async {
+      const channel = MethodChannel('com.hisaab.local/notifications');
+      final acknowledgements = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'drainPendingCandidates') {
+              return <Map<String, Object>>[
+                <String, Object>{
+                  'sourceApp': 'com.example.bank',
+                  'amountMinor': 12345,
+                  'currencyCode': 'INR',
+                  'kind': 'expense',
+                  'status': 'pending',
+                  'occurredAt': '2025-10-12T10:00:00.000Z',
+                  'occurredLocalOffsetMinutes': 330,
+                  'occurredTimezoneId': 'Asia/Kolkata',
+                  'localDateKey': '2025-10-12',
+                  'externalReference': 'hash',
+                  'confidence': 0.6,
+                },
+              ];
+            }
+            if (call.method == 'acknowledgePendingCandidates') {
+              acknowledgements.addAll(
+                ((call.arguments as Map)['externalReferences'] as List<Object?>)
+                    .cast<String>(),
+              );
+            }
+            return null;
+          });
+      final adapter = MethodChannelNotificationTrackingAdapter(
+        channel: channel,
+        isAndroid: true,
+      );
+      final candidates = await adapter.drainPendingCandidates();
+      expect(candidates, hasLength(1));
+      expect(candidates.single.source, TransactionSource.notification);
+      expect(candidates.single.kind, LedgerKind.expense);
+      expect(candidates.single.amountMinor, 12345);
+      expect(candidates.single.status, TransactionStatus.pending);
+      expect(candidates.single.description, isNull);
+      expect(candidates.single.partyDetails, isNull);
+      await adapter.acknowledgePendingCandidates(<String>{'hash'});
+      expect(acknowledgements, <String>['hash']);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
     },

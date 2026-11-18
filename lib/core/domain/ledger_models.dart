@@ -4,12 +4,7 @@ enum TransactionStatus { pending, successful, failed, refunded, reversed }
 
 enum TransactionSource { manualEntry, notification, sms, import }
 
-enum CandidateState {
-  needsReview,
-  confirmed,
-  ignored,
-  duplicateReviewPending,
-}
+enum CandidateState { needsReview, confirmed, ignored, duplicateReviewPending }
 
 enum BudgetMode { fixedAmount, allocationPercentage }
 
@@ -17,18 +12,14 @@ enum BudgetPeriod { daily, weekly, monthly, yearly, custom }
 
 enum AllocationGroup { needs, wants, savings, custom }
 
-enum IncomeBaseMode {
-  allIncome,
-  confirmedIncomeOnly,
-  netMonthlyAmount,
-  custom,
-}
+enum IncomeBaseMode { allIncome, confirmedIncomeOnly, netMonthlyAmount, custom }
 
 enum ReportPeriod { daily, weekly, monthly, yearly }
 
 enum RecurringCadence { daily, weekly, monthly, yearly, custom }
 
 enum RecurringStatus { active, paused, completed, archived }
+
 enum ExpenseBehavior { fixed, variable }
 
 enum TrackingPermissionState {
@@ -39,8 +30,18 @@ enum TrackingPermissionState {
   disabledByPolicy,
 }
 
-String enumValue(Object value) =>
-    value.toString().split('.').last.replaceAllMapped(
+class NotificationSourceApp {
+  const NotificationSourceApp({required this.packageName, required this.label});
+
+  final String packageName;
+  final String label;
+}
+
+String enumValue(Object value) => value
+    .toString()
+    .split('.')
+    .last
+    .replaceAllMapped(
       RegExp('[A-Z]'),
       (match) => '_${match.group(0)!.toLowerCase()}',
     );
@@ -96,14 +97,18 @@ class AccountBalance {
   const AccountBalance({
     required this.accountId,
     required this.name,
+    required this.kind,
     required this.currencyCode,
+    required this.openingBalanceMinor,
     required this.balanceMinor,
     required this.isArchived,
   });
 
   final String accountId;
   final String name;
+  final String kind;
   final String currencyCode;
+  final int openingBalanceMinor;
   final int balanceMinor;
   final bool isArchived;
 }

@@ -66,13 +66,13 @@ class DriftHisaabRepository
     }
     if (localOffsetMinutes != null &&
         (localOffsetMinutes < -840 || localOffsetMinutes > 840)) {
-      throw const ValidationException('Local UTC offset must be within 14 hours.');
+      throw const ValidationException(
+        'Local UTC offset must be within 14 hours.',
+      );
     }
     if (localOffsetMinutes != null &&
         _dateKey(
-              occurredAtUtc
-                  .toUtc()
-                  .add(Duration(minutes: localOffsetMinutes)),
+              occurredAtUtc.toUtc().add(Duration(minutes: localOffsetMinutes)),
             ) !=
             localDateKey) {
       throw const ValidationException(
@@ -208,9 +208,11 @@ class DriftHisaabRepository
   @override
   Future<AccountBalance> createAccount(AccountInput input) async {
     final name = input.name.trim();
-    if (name.isEmpty || input.openingBalanceMinor < 0) {
+    if (name.isEmpty ||
+        input.kind.trim().isEmpty ||
+        input.openingBalanceMinor < 0) {
       throw const ValidationException(
-        'Account name and opening balance are invalid.',
+        'Account name, type, and opening balance are invalid.',
       );
     }
     if (!RegExp(r'^[A-Z]{3}$').hasMatch(input.currencyCode)) {
@@ -238,29 +240,34 @@ class DriftHisaabRepository
   @override
   Future<void> updateAccount(String id, AccountInput input) async {
     final name = input.name.trim();
-    if (name.isEmpty || input.openingBalanceMinor < 0) {
+    if (name.isEmpty ||
+        input.kind.trim().isEmpty ||
+        input.openingBalanceMinor < 0) {
       throw const ValidationException(
-        'Account name and opening balance are invalid.',
+        'Account name, type, and opening balance are invalid.',
       );
     }
     if (!RegExp(r'^[A-Z]{3}$').hasMatch(input.currencyCode)) {
       throw const ValidationException('Currency must be an ISO 4217 code.');
     }
-    final existing = await (database.select(
-      database.accounts,
-    )..where((account) => account.id.equals(id) & account.isArchived.equals(false))).getSingleOrNull();
+    final existing =
+        await (database.select(database.accounts)..where(
+              (account) =>
+                  account.id.equals(id) & account.isArchived.equals(false),
+            ))
+            .getSingleOrNull();
     if (existing == null) {
       throw RecordNotFoundException('Account $id was not found.');
     }
     if (existing.currencyCode != input.currencyCode) {
-      final referencedTransactions = await (database.select(
-        database.transactions,
-      )..where(
-        (transaction) =>
-            transaction.accountId.equals(id) |
-            transaction.sourceAccountId.equals(id) |
-            transaction.destinationAccountId.equals(id),
-      )).get();
+      final referencedTransactions =
+          await (database.select(database.transactions)..where(
+                (transaction) =>
+                    transaction.accountId.equals(id) |
+                    transaction.sourceAccountId.equals(id) |
+                    transaction.destinationAccountId.equals(id),
+              ))
+              .get();
       if (referencedTransactions.isNotEmpty) {
         throw const ValidationException(
           'An account currency cannot change after transactions reference it.',
@@ -284,6 +291,23 @@ class DriftHisaabRepository
     if (updated == 0) {
       throw RecordNotFoundException('Account $id was not found.');
     }
+  }
+
+  @override
+  Future<AccountBalance?> getAccount(String id) async {
+    final account = await (database.select(
+      database.accounts,
+    )..where((row) => row.id.equals(id))).getSingleOrNull();
+    if (account == null) return null;
+    return AccountBalance(
+      accountId: account.id,
+      name: account.name,
+      kind: account.kind,
+      currencyCode: account.currencyCode,
+      openingBalanceMinor: account.openingBalanceMinor,
+      balanceMinor: await _accountBalanceMinor(account),
+      isArchived: account.isArchived,
+    );
   }
 
   @override
@@ -319,7 +343,9 @@ class DriftHisaabRepository
         AccountBalance(
           accountId: account.id,
           name: account.name,
+          kind: account.kind,
           currencyCode: account.currencyCode,
+          openingBalanceMinor: account.openingBalanceMinor,
           balanceMinor: await _accountBalanceMinor(account),
           isArchived: account.isArchived,
         ),
@@ -333,10 +359,7 @@ class DriftHisaabRepository
     return database
         .customSelect(
           'SELECT 1',
-          readsFrom: {
-            database.accounts,
-            database.transactions,
-          },
+          readsFrom: {database.accounts, database.transactions},
         )
         .watch()
         .asyncMap((_) => listAccounts(includeArchived: includeArchived));
@@ -551,14 +574,14 @@ class DriftHisaabRepository
       }
     }
     if (input.categoryId != null) {
-      final category = await (database.select(
-        database.categories,
-      )..where(
-        (row) =>
-            row.id.equals(input.categoryId!) &
-            row.isArchived.equals(false) &
-            row.kind.equals(enumValue(input.kind)),
-      )).getSingleOrNull();
+      final category =
+          await (database.select(database.categories)..where(
+                (row) =>
+                    row.id.equals(input.categoryId!) &
+                    row.isArchived.equals(false) &
+                    row.kind.equals(enumValue(input.kind)),
+              ))
+              .getSingleOrNull();
       if (category == null) {
         throw RecordNotFoundException(
           'Active ${enumValue(input.kind)} category ${input.categoryId} was not found.',
@@ -566,29 +589,28 @@ class DriftHisaabRepository
       }
     }
     if (input.subcategoryId != null) {
-      final subcategory = await (database.select(
-        database.subcategories,
-      )..where(
-        (row) =>
-            row.id.equals(input.subcategoryId!) &
-            row.isArchived.equals(false),
-      )).getSingleOrNull();
-      if (subcategory == null ||
-          subcategory.categoryId != input.categoryId) {
+      final subcategory =
+          await (database.select(database.subcategories)..where(
+                (row) =>
+                    row.id.equals(input.subcategoryId!) &
+                    row.isArchived.equals(false),
+              ))
+              .getSingleOrNull();
+      if (subcategory == null || subcategory.categoryId != input.categoryId) {
         throw const ValidationException(
           'Subcategory must be active and belong to the selected category.',
         );
       }
     }
     if (input.paymentMethodId != null) {
-      final method = await (database.select(
-        database.paymentMethods,
-      )..where(
-        (row) =>
-            row.id.equals(input.paymentMethodId!) &
-            row.isArchived.equals(false) &
-            row.isActive.equals(true),
-      )).getSingleOrNull();
+      final method =
+          await (database.select(database.paymentMethods)..where(
+                (row) =>
+                    row.id.equals(input.paymentMethodId!) &
+                    row.isArchived.equals(false) &
+                    row.isActive.equals(true),
+              ))
+              .getSingleOrNull();
       if (method == null) {
         throw RecordNotFoundException(
           'Active payment method ${input.paymentMethodId} was not found.',
@@ -765,7 +787,7 @@ class DriftHisaabRepository
                       999,
                     ),
                   ) &
-          row.currencyCode.equals(currencyCode),
+                  row.currencyCode.equals(currencyCode),
             ))
             .get();
     return DashboardSummary(
@@ -952,6 +974,50 @@ class DriftHisaabRepository
   }
 
   @override
+  Future<void> updateSubcategory(String id, String name) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty || trimmedName.length > 100) {
+      throw const ValidationException('Subcategory name is invalid.');
+    }
+    final existing =
+        await (database.select(
+              database.subcategories,
+            )..where((row) => row.id.equals(id) & row.isArchived.equals(false)))
+            .getSingleOrNull();
+    if (existing == null) {
+      throw RecordNotFoundException('Subcategory $id was not found.');
+    }
+    final siblings =
+        await (database.select(database.subcategories)..where(
+              (row) =>
+                  row.categoryId.equals(existing.categoryId) &
+                  row.isArchived.equals(false) &
+                  row.id.isNotValue(id),
+            ))
+            .get();
+    if (siblings.any(
+      (row) => row.name.toLowerCase() == trimmedName.toLowerCase(),
+    )) {
+      throw const DuplicateRecordException(
+        'An active subcategory with this name already exists.',
+      );
+    }
+    final updated =
+        await (database.update(
+              database.subcategories,
+            )..where((row) => row.id.equals(id) & row.isArchived.equals(false)))
+            .write(
+              SubcategoriesCompanion(
+                name: Value(trimmedName),
+                updatedAt: Value(_utcNow()),
+              ),
+            );
+    if (updated == 0) {
+      throw RecordNotFoundException('Subcategory $id was not found.');
+    }
+  }
+
+  @override
   Future<void> archiveSubcategory(String id) async {
     final updated =
         await (database.update(
@@ -996,12 +1062,13 @@ class DriftHisaabRepository
       throw const ValidationException('Payment method name is required.');
     }
     if (input.accountId != null) {
-      final account = await (database.select(
-        database.accounts,
-      )..where(
-        (row) =>
-            row.id.equals(input.accountId!) & row.isArchived.equals(false),
-      )).getSingleOrNull();
+      final account =
+          await (database.select(database.accounts)..where(
+                (row) =>
+                    row.id.equals(input.accountId!) &
+                    row.isArchived.equals(false),
+              ))
+              .getSingleOrNull();
       if (account == null) {
         throw RecordNotFoundException(
           'Active account ${input.accountId} was not found.',
@@ -1031,12 +1098,13 @@ class DriftHisaabRepository
       throw const ValidationException('Payment method name is required.');
     }
     if (input.accountId != null) {
-      final account = await (database.select(
-        database.accounts,
-      )..where(
-        (row) =>
-            row.id.equals(input.accountId!) & row.isArchived.equals(false),
-      )).getSingleOrNull();
+      final account =
+          await (database.select(database.accounts)..where(
+                (row) =>
+                    row.id.equals(input.accountId!) &
+                    row.isArchived.equals(false),
+              ))
+              .getSingleOrNull();
       if (account == null) {
         throw RecordNotFoundException(
           'Active account ${input.accountId} was not found.',
@@ -1194,6 +1262,79 @@ class DriftHisaabRepository
           ),
         );
     return id;
+  }
+
+  @override
+  Future<void> updateFixedBudget(String id, BudgetInput input) async {
+    _validatePeriod(input.periodType, input.periodKey);
+    if (input.mode != BudgetMode.fixedAmount ||
+        input.categoryId == null ||
+        input.limitMinor == null ||
+        input.limitMinor! <= 0 ||
+        input.allocationPercentage != null ||
+        input.planId != null ||
+        input.allocationGroup != null ||
+        input.incomeBaseMode != null) {
+      throw const ValidationException(
+        'Fixed budgets require a category and positive limit only.',
+      );
+    }
+    if (!RegExp(r'^[A-Z]{3}$').hasMatch(input.currencyCode)) {
+      throw const ValidationException('Currency must be an ISO 4217 code.');
+    }
+    final category =
+        await (database.select(database.categories)..where(
+              (row) =>
+                  row.id.equals(input.categoryId!) &
+                  row.isArchived.equals(false) &
+                  row.kind.equals(enumValue(LedgerKind.expense)),
+            ))
+            .getSingleOrNull();
+    if (category == null) {
+      throw RecordNotFoundException(
+        'Active expense category ${input.categoryId} was not found.',
+      );
+    }
+    final duplicate =
+        await (database.select(database.budgets)..where(
+              (row) =>
+                  row.id.isNotValue(id) &
+                  row.categoryId.equals(input.categoryId!) &
+                  row.periodType.equals(enumValue(input.periodType)) &
+                  row.periodKey.equals(input.periodKey) &
+                  row.budgetMode.equals(enumValue(BudgetMode.fixedAmount)) &
+                  row.isActive.equals(true) &
+                  row.isArchived.equals(false),
+            ))
+            .getSingleOrNull();
+    if (duplicate != null) {
+      throw const DuplicateRecordException(
+        'An active category budget already exists for this period.',
+      );
+    }
+    final updated =
+        await (database.update(database.budgets)..where(
+              (row) =>
+                  row.id.equals(id) &
+                  row.budgetMode.equals(enumValue(BudgetMode.fixedAmount)) &
+                  row.isActive.equals(true) &
+                  row.isArchived.equals(false),
+            ))
+            .write(
+              BudgetsCompanion(
+                periodType: Value(enumValue(input.periodType)),
+                periodKey: Value(input.periodKey),
+                categoryId: Value(input.categoryId),
+                name: Value(input.name?.trim()),
+                limitMinor: Value(input.limitMinor),
+                currencyCode: Value(input.currencyCode),
+                alertThresholdMinor: Value(input.alertThresholdMinor),
+                updatedAt: Value(_utcNow()),
+              ),
+            );
+    if (updated == 0) {
+      throw RecordNotFoundException('Active fixed budget $id was not found.');
+    }
   }
 
   @override
@@ -1363,8 +1504,7 @@ class DriftHisaabRepository
           );
         }
         query.where(
-          (transaction) =>
-              transaction.allocationGroupName.equals(name.trim()),
+          (transaction) => transaction.allocationGroupName.equals(name.trim()),
         );
       }
     }
@@ -1413,10 +1553,11 @@ class DriftHisaabRepository
     final incomeBase = switch (incomeBaseMode) {
       IncomeBaseMode.allIncome || IncomeBaseMode.confirmedIncomeOnly => income,
       IncomeBaseMode.netMonthlyAmount => income - expenses,
-      IncomeBaseMode.custom => budget.incomeBaseAmountMinor ??
-          (throw const BackendException(
-            'Custom allocation budget has no stored base amount.',
-          )),
+      IncomeBaseMode.custom =>
+        budget.incomeBaseAmountMinor ??
+            (throw const BackendException(
+              'Custom allocation budget has no stored base amount.',
+            )),
     };
     if (incomeBase < 0) {
       throw const ValidationException(
@@ -1518,6 +1659,63 @@ class DriftHisaabRepository
           ),
         );
     return id;
+  }
+
+  @override
+  Future<void> updateSavingsGoal(String id, SavingsGoalInput input) async {
+    if (input.name.trim().isEmpty ||
+        input.name.trim().length > 120 ||
+        input.targetMinor <= 0) {
+      throw const ValidationException(
+        'Savings goal name and target are required.',
+      );
+    }
+    if (!RegExp(r'^[A-Z]{3}$').hasMatch(input.currencyCode)) {
+      throw const ValidationException('Currency must be an ISO 4217 code.');
+    }
+    final goal =
+        await (database.select(database.savingsGoals)
+              ..where((row) => row.id.equals(id) & row.status.equals('active')))
+            .getSingleOrNull();
+    if (goal == null) {
+      throw RecordNotFoundException('Active savings goal $id was not found.');
+    }
+    if (input.accountId != null) {
+      final account =
+          await (database.select(database.accounts)..where(
+                (row) =>
+                    row.id.equals(input.accountId!) &
+                    row.isArchived.equals(false),
+              ))
+              .getSingleOrNull();
+      if (account == null) {
+        throw RecordNotFoundException(
+          'Active account ${input.accountId} was not found.',
+        );
+      }
+    }
+    if (goal.currencyCode != input.currencyCode) {
+      final contributions = await (database.select(
+        database.savingsContributions,
+      )..where((row) => row.goalId.equals(id))).get();
+      if (contributions.isNotEmpty) {
+        throw const ValidationException(
+          'A savings goal currency cannot change after contributions exist.',
+        );
+      }
+    }
+    await (database.update(
+      database.savingsGoals,
+    )..where((row) => row.id.equals(id) & row.status.equals('active'))).write(
+      SavingsGoalsCompanion(
+        name: Value(input.name.trim()),
+        targetMinor: Value(input.targetMinor),
+        currencyCode: Value(input.currencyCode),
+        deadlineAt: Value(input.deadline?.toUtc()),
+        accountId: Value(input.accountId),
+        updatedAt: Value(_utcNow()),
+      ),
+    );
   }
 
   @override
@@ -1974,8 +2172,6 @@ class DriftHisaabRepository
           'Candidate transfer account pair is invalid.',
         );
       }
-    } else if (input.accountId == null) {
-      throw const ValidationException('Candidate requires an account.');
     }
     final now = _utcNow();
     final candidateId = _newId();
@@ -2009,121 +2205,126 @@ class DriftHisaabRepository
       }
       final transactions =
           await (database.select(database.transactions)..where(
-              (row) =>
-                  row.deletedAt.isNull() & row.verification.equals('confirmed'),
-            ))
-            .get();
-    for (final transaction in transactions) {
-      final txKind = enumFromValue(LedgerKind.values, transaction.kind);
-      if (transaction.amountMinor != input.amountMinor ||
-          transaction.currencyCode != input.currencyCode ||
-          !_sameDirection(txKind, input.kind) ||
-          transaction.occurredAt.difference(input.occurredAtUtc).abs() >
-              defaultDuplicateWindow) {
-        continue;
+                (row) =>
+                    row.deletedAt.isNull() &
+                    row.verification.equals('confirmed'),
+              ))
+              .get();
+      for (final transaction in transactions) {
+        final txKind = enumFromValue(LedgerKind.values, transaction.kind);
+        if (transaction.amountMinor != input.amountMinor ||
+            transaction.currencyCode != input.currencyCode ||
+            !_sameDirection(txKind, input.kind) ||
+            transaction.occurredAt.difference(input.occurredAtUtc).abs() >
+                defaultDuplicateWindow) {
+          continue;
+        }
+        if (input.externalReference != null &&
+            transaction.externalReference != null &&
+            input.externalReference != transaction.externalReference) {
+          continue;
+        }
+        final sameAccount = _sameAccounts(
+          firstAccount: input.accountId,
+          firstSource: input.sourceAccountId,
+          firstDestination: input.destinationAccountId,
+          secondAccount: transaction.accountId,
+          secondSource: transaction.sourceAccountId,
+          secondDestination: transaction.destinationAccountId,
+        );
+        final exactReference =
+            input.externalReference != null &&
+            input.externalReference == transaction.externalReference;
+        final sameSource =
+            enumFromValue(TransactionSource.values, transaction.source) ==
+            input.source;
+        if (exactReference || sameAccount || sameSource) {
+          matches.add((
+            id: transaction.id,
+            type: 'transaction',
+            reason: exactReference
+                ? 'external_reference'
+                : sameAccount
+                ? 'amount_time_account'
+                : 'amount_time_source',
+            score: exactReference
+                ? 0.99
+                : sameAccount
+                ? 0.88
+                : 0.8,
+          ));
+        } else {
+          matches.add((
+            id: transaction.id,
+            type: 'transaction',
+            reason: 'amount_time_review',
+            score: 0.6,
+          ));
+        }
       }
-      if (input.externalReference != null &&
-          transaction.externalReference != null &&
-          input.externalReference != transaction.externalReference) {
-        continue;
-      }
-      final sameAccount = _sameAccounts(
-        firstAccount: input.accountId,
-        firstSource: input.sourceAccountId,
-        firstDestination: input.destinationAccountId,
-        secondAccount: transaction.accountId,
-        secondSource: transaction.sourceAccountId,
-        secondDestination: transaction.destinationAccountId,
-      );
-      final exactReference =
-          input.externalReference != null &&
-          input.externalReference == transaction.externalReference;
-      final sameSource =
-          enumFromValue(TransactionSource.values, transaction.source) ==
-          input.source;
-      if (exactReference || sameAccount || sameSource) {
+      final candidates =
+          await (database.select(database.detectedTransactionCandidates)..where(
+                (row) => row.candidateState.isIn(<String>[
+                  'needs_review',
+                  'duplicate_review_pending',
+                ]),
+              ))
+              .get();
+      for (final candidate in candidates) {
+        final otherInput = _candidateInputFromRow(candidate);
+        if (candidate.amountMinor != input.amountMinor ||
+            candidate.currencyCode != input.currencyCode ||
+            !_sameDirection(otherInput.kind, input.kind) ||
+            candidate.occurredAt.difference(input.occurredAtUtc).abs() >
+                defaultDuplicateWindow) {
+          continue;
+        }
+        if (input.externalReference != null &&
+            candidate.sourceReference != null &&
+            input.externalReference != candidate.sourceReference) {
+          continue;
+        }
+        final exactReference =
+            input.externalReference != null &&
+            input.externalReference == candidate.sourceReference;
+        final sameAccount = _sameAccounts(
+          firstAccount: input.accountId,
+          firstSource: input.sourceAccountId,
+          firstDestination: input.destinationAccountId,
+          secondAccount: candidate.accountId,
+          secondSource: candidate.sourceAccountId,
+          secondDestination: candidate.destinationAccountId,
+        );
+        final sameSourceApp =
+            input.sourceApp != null &&
+            candidate.sourceApp != null &&
+            input.sourceApp!.trim().toLowerCase() ==
+                candidate.sourceApp!.trim().toLowerCase();
+        final sameSourceContext =
+            input.sourceContext != null &&
+            candidate.sourceContext != null &&
+            input.sourceContext!.trim().toLowerCase() ==
+                candidate.sourceContext!.trim().toLowerCase();
+        final sameSource = sameSourceApp || sameSourceContext;
         matches.add((
-          id: transaction.id,
-          type: 'transaction',
+          id: candidate.id,
+          type: 'candidate',
           reason: exactReference
               ? 'external_reference'
               : sameAccount
               ? 'amount_time_account'
-              : 'amount_time_source',
-          score: exactReference ? 0.99 : sameAccount ? 0.88 : 0.8,
+              : sameSource
+              ? 'amount_time_source'
+              : 'amount_time_review',
+          score: exactReference
+              ? 0.99
+              : sameAccount
+              ? 0.84
+              : sameSource
+              ? 0.8
+              : 0.55,
         ));
-      } else {
-        matches.add((
-          id: transaction.id,
-          type: 'transaction',
-          reason: 'amount_time_review',
-          score: 0.6,
-        ));
       }
-    }
-    final candidates =
-        await (database.select(database.detectedTransactionCandidates)..where(
-              (row) => row.candidateState.isIn(<String>[
-                'needs_review',
-                'duplicate_review_pending',
-              ]),
-            ))
-            .get();
-    for (final candidate in candidates) {
-      final otherInput = _candidateInputFromRow(candidate);
-      if (candidate.amountMinor != input.amountMinor ||
-          candidate.currencyCode != input.currencyCode ||
-          !_sameDirection(otherInput.kind, input.kind) ||
-          candidate.occurredAt.difference(input.occurredAtUtc).abs() >
-              defaultDuplicateWindow) {
-        continue;
-      }
-      if (input.externalReference != null &&
-          candidate.sourceReference != null &&
-          input.externalReference != candidate.sourceReference) {
-        continue;
-      }
-      final exactReference =
-          input.externalReference != null &&
-          input.externalReference == candidate.sourceReference;
-      final sameAccount = _sameAccounts(
-        firstAccount: input.accountId,
-        firstSource: input.sourceAccountId,
-        firstDestination: input.destinationAccountId,
-        secondAccount: candidate.accountId,
-        secondSource: candidate.sourceAccountId,
-        secondDestination: candidate.destinationAccountId,
-      );
-      final sameSourceApp =
-          input.sourceApp != null &&
-          candidate.sourceApp != null &&
-          input.sourceApp!.trim().toLowerCase() ==
-              candidate.sourceApp!.trim().toLowerCase();
-      final sameSourceContext =
-          input.sourceContext != null &&
-          candidate.sourceContext != null &&
-          input.sourceContext!.trim().toLowerCase() ==
-              candidate.sourceContext!.trim().toLowerCase();
-      final sameSource = sameSourceApp || sameSourceContext;
-      matches.add((
-        id: candidate.id,
-        type: 'candidate',
-        reason: exactReference
-            ? 'external_reference'
-            : sameAccount
-            ? 'amount_time_account'
-            : sameSource
-            ? 'amount_time_source'
-            : 'amount_time_review',
-        score: exactReference
-            ? 0.99
-            : sameAccount
-            ? 0.84
-            : sameSource
-            ? 0.8
-            : 0.55,
-      ));
-    }
       await database
           .into(database.detectedTransactionCandidates)
           .insert(
@@ -2351,15 +2552,14 @@ class DriftHisaabRepository
   Future<void> ignoreCandidate(String id) async {
     await database.transaction(() async {
       final updated =
-          await (database.update(database.detectedTransactionCandidates)
-                ..where(
-                  (row) =>
-                      row.id.equals(id) &
-                      row.candidateState.isIn(<String>[
-                        'needs_review',
-                        'duplicate_review_pending',
-                      ]),
-                ))
+          await (database.update(database.detectedTransactionCandidates)..where(
+                (row) =>
+                    row.id.equals(id) &
+                    row.candidateState.isIn(<String>[
+                      'needs_review',
+                      'duplicate_review_pending',
+                    ]),
+              ))
               .write(
                 DetectedTransactionCandidatesCompanion(
                   candidateState: Value(enumValue(CandidateState.ignored)),
@@ -2374,6 +2574,70 @@ class DriftHisaabRepository
       await (database.update(database.importRows)
             ..where((row) => row.candidateId.equals(id)))
           .write(const ImportRowsCompanion(userDecision: Value('rejected')));
+    });
+  }
+
+  @override
+  Future<void> markCandidateDuplicate(
+    String id, {
+    required String transactionId,
+  }) async {
+    await database.transaction(() async {
+      final transaction =
+          await (database.select(database.transactions)..where(
+                (row) =>
+                    row.id.equals(transactionId) &
+                    row.deletedAt.isNull() &
+                    row.verification.equals('confirmed'),
+              ))
+              .getSingleOrNull();
+      if (transaction == null) {
+        throw RecordNotFoundException(
+          'Confirmed transaction $transactionId was not found.',
+        );
+      }
+      final now = _utcNow();
+      final updated =
+          await (database.update(database.detectedTransactionCandidates)..where(
+                (row) =>
+                    row.id.equals(id) &
+                    row.candidateState.isIn(<String>[
+                      'needs_review',
+                      'duplicate_review_pending',
+                    ]),
+              ))
+              .write(
+                DetectedTransactionCandidatesCompanion(
+                  candidateState: Value(enumValue(CandidateState.ignored)),
+                  duplicateOfTransactionId: Value(transactionId),
+                  updatedAt: Value(now),
+                ),
+              );
+      if (updated == 0) {
+        throw RecordNotFoundException(
+          'Reviewable candidate $id was not found or was already decided.',
+        );
+      }
+      await database
+          .into(database.candidateDuplicateLinks)
+          .insert(
+            CandidateDuplicateLinksCompanion.insert(
+              id: _newId(),
+              candidateId: id,
+              relatedTransactionId: Value(transactionId),
+              fingerprintType: 'user_confirmed_duplicate',
+              similarityScore: 1,
+              createdAt: now,
+            ),
+          );
+      await (database.update(
+        database.importRows,
+      )..where((row) => row.candidateId.equals(id))).write(
+        ImportRowsCompanion(
+          userDecision: const Value('rejected'),
+          duplicateOfTransactionId: Value(transactionId),
+        ),
+      );
     });
   }
 

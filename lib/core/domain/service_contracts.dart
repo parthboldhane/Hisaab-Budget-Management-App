@@ -139,6 +139,12 @@ abstract interface class LocalBackupService {
 abstract interface class NotificationTrackingAdapter {
   Future<TrackingPermissionState> getPermissionState();
   Future<void> openSettings();
+  Future<void> setTrackingEnabled(bool enabled);
+  Future<List<NotificationSourceApp>> listSourceApps();
+  Future<Set<String>> getAllowedSourcePackages();
+  Future<void> setAllowedSourcePackages(Set<String> packageNames);
+  Future<List<NormalizedCandidateInput>> drainPendingCandidates();
+  Future<void> acknowledgePendingCandidates(Set<String> externalReferences);
   bool get canReceiveNotifications;
 }
 

@@ -75,6 +75,9 @@ class CandidateApplicationService {
   }) => repository.confirmCandidate(id, corrections: corrections);
 
   Future<void> ignore(String id) => repository.ignoreCandidate(id);
+
+  Future<void> markDuplicate(String id, {required String transactionId}) =>
+      repository.markCandidateDuplicate(id, transactionId: transactionId);
 }
 
 class BudgetApplicationService {
@@ -90,6 +93,18 @@ class BudgetApplicationService {
     }
     return repository.createFixedBudget(input);
   }
+
+  Future<void> updateFixedBudget(String id, BudgetInput input) {
+    if (input.mode != BudgetMode.fixedAmount) {
+      throw const ValidationException(
+        'Fixed-budget use case does not accept percentage plans.',
+      );
+    }
+    return repository.updateFixedBudget(id, input);
+  }
+
+  Future<void> updateSavingsGoal(String id, SavingsGoalInput input) =>
+      repository.updateSavingsGoal(id, input);
 
   Future<void> saveAllocationPlan(AllocationPlanInput input) =>
       repository.saveAllocationPlan(input);

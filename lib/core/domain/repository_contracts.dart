@@ -2,6 +2,7 @@ import 'ledger_models.dart';
 
 abstract interface class AccountRepository {
   Future<AccountBalance> createAccount(AccountInput input);
+  Future<AccountBalance?> getAccount(String id);
   Future<void> updateAccount(String id, AccountInput input);
   Future<void> archiveAccount(String id);
   Future<List<AccountBalance>> listAccounts({bool includeArchived = false});
@@ -43,6 +44,7 @@ abstract interface class CatalogRepository {
     required String categoryId,
     required String name,
   });
+  Future<void> updateSubcategory(String id, String name);
   Future<void> archiveSubcategory(String id);
   Future<List<SubcategoryRecord>> listSubcategories(
     String categoryId, {
@@ -58,6 +60,7 @@ abstract interface class CatalogRepository {
 
 abstract interface class BudgetRepository {
   Future<String> createFixedBudget(BudgetInput input);
+  Future<void> updateFixedBudget(String id, BudgetInput input);
   Future<void> saveAllocationPlan(AllocationPlanInput input);
   Future<List<BudgetRecord>> listBudgets({
     required BudgetPeriod periodType,
@@ -68,6 +71,7 @@ abstract interface class BudgetRepository {
   Future<int> getBudgetAllocationAmountMinor(String budgetId);
   Future<void> archiveBudget(String id);
   Future<String> createSavingsGoal(SavingsGoalInput input);
+  Future<void> updateSavingsGoal(String id, SavingsGoalInput input);
   Future<void> archiveSavingsGoal(String id);
   Future<List<SavingsGoalRecord>> listSavingsGoals({
     bool includeArchived = false,
@@ -92,6 +96,10 @@ abstract interface class CandidateRepository {
   Future<LedgerTransaction> confirmCandidate(
     String id, {
     TransactionInput? corrections,
+  });
+  Future<void> markCandidateDuplicate(
+    String id, {
+    required String transactionId,
   });
   Future<void> ignoreCandidate(String id);
 }

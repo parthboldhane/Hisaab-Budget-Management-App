@@ -32,8 +32,11 @@ class Categories extends Table {
   TextColumn get id => text()();
   TextColumn get name => text().withLength(min: 1, max: 100)();
   TextColumn get kind => text().withDefault(const Constant('expense'))();
-  TextColumn get parentCategoryId =>
-      text().nullable().references(Categories, #id, onDelete: KeyAction.restrict)();
+  TextColumn get parentCategoryId => text().nullable().references(
+    Categories,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   BoolColumn get isBuiltin => boolean().withDefault(const Constant(false))();
   BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime()();
@@ -65,8 +68,11 @@ class Subcategories extends Table {
 class PaymentMethods extends Table {
   TextColumn get id => text()();
   TextColumn get name => text().withLength(min: 1, max: 80)();
-  TextColumn get accountId =>
-      text().nullable().references(Accounts, #id, onDelete: KeyAction.restrict)();
+  TextColumn get accountId => text().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   BoolColumn get isActive => boolean().withDefault(const Constant(true))();
   BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime()();
@@ -86,23 +92,42 @@ class Transactions extends Table {
   TextColumn get occurredTimezoneId => text().nullable()();
   TextColumn get localDateKey => text().withLength(min: 10, max: 10)();
   TextColumn get status => text()();
-  TextColumn get verification => text().withDefault(const Constant('confirmed'))();
+  TextColumn get verification =>
+      text().withDefault(const Constant('confirmed'))();
   TextColumn get source => text()();
   @ReferenceName('ledgerTransactions')
-  TextColumn get accountId =>
-      text().nullable().references(Accounts, #id, onDelete: KeyAction.restrict)();
+  TextColumn get accountId => text().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   @ReferenceName('outgoingTransfers')
-  TextColumn get sourceAccountId =>
-      text().nullable().references(Accounts, #id, onDelete: KeyAction.restrict)();
+  TextColumn get sourceAccountId => text().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   @ReferenceName('incomingTransfers')
-  TextColumn get destinationAccountId =>
-      text().nullable().references(Accounts, #id, onDelete: KeyAction.restrict)();
-  TextColumn get categoryId =>
-      text().nullable().references(Categories, #id, onDelete: KeyAction.restrict)();
-  TextColumn get subcategoryId =>
-      text().nullable().references(Subcategories, #id, onDelete: KeyAction.restrict)();
-  TextColumn get paymentMethodId =>
-      text().nullable().references(PaymentMethods, #id, onDelete: KeyAction.restrict)();
+  TextColumn get destinationAccountId => text().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  TextColumn get categoryId => text().nullable().references(
+    Categories,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  TextColumn get subcategoryId => text().nullable().references(
+    Subcategories,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  TextColumn get paymentMethodId => text().nullable().references(
+    PaymentMethods,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   TextColumn get description => text().nullable()();
   TextColumn get externalReference => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
@@ -141,8 +166,11 @@ class Budgets extends Table {
   TextColumn get id => text()();
   TextColumn get periodType => text()();
   TextColumn get periodKey => text()();
-  TextColumn get categoryId =>
-      text().nullable().references(Categories, #id, onDelete: KeyAction.restrict)();
+  TextColumn get categoryId => text().nullable().references(
+    Categories,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   TextColumn get planId => text().nullable()();
   TextColumn get name => text().nullable()();
   TextColumn get budgetMode => text()();
@@ -196,8 +224,11 @@ class SavingsGoals extends Table {
   IntColumn get targetMinor => integer()();
   TextColumn get currencyCode => text().withDefault(const Constant('INR'))();
   DateTimeColumn get deadlineAt => dateTime().nullable()();
-  TextColumn get accountId =>
-      text().nullable().references(Accounts, #id, onDelete: KeyAction.restrict)();
+  TextColumn get accountId => text().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   TextColumn get status => text().withDefault(const Constant('active'))();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
@@ -216,8 +247,11 @@ class SavingsContributions extends Table {
   TextColumn get id => text()();
   TextColumn get goalId =>
       text().references(SavingsGoals, #id, onDelete: KeyAction.restrict)();
-  TextColumn get transactionId =>
-      text().nullable().references(Transactions, #id, onDelete: KeyAction.restrict)();
+  TextColumn get transactionId => text().nullable().references(
+    Transactions,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   IntColumn get amountMinor => integer()();
   TextColumn get currencyCode => text().withDefault(const Constant('INR'))();
   DateTimeColumn get occurredAt => dateTime()();
@@ -228,9 +262,7 @@ class SavingsContributions extends Table {
   Set<Column<Object>> get primaryKey => <Column<Object>>{id};
 
   @override
-  List<String> get customConstraints => <String>[
-    'CHECK (amount_minor > 0)',
-  ];
+  List<String> get customConstraints => <String>['CHECK (amount_minor > 0)'];
 }
 
 class RecurringPlans extends Table {
@@ -273,32 +305,52 @@ class DetectedTransactionCandidates extends Table {
   TextColumn get occurredTimezoneId => text().nullable()();
   TextColumn get localDateKey => text().withLength(min: 10, max: 10)();
   @ReferenceName('accountCandidates')
-  TextColumn get accountId =>
-      text().nullable().references(Accounts, #id, onDelete: KeyAction.restrict)();
+  TextColumn get accountId => text().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   @ReferenceName('sourceAccountCandidates')
-  TextColumn get sourceAccountId =>
-      text().nullable().references(Accounts, #id, onDelete: KeyAction.restrict)();
+  TextColumn get sourceAccountId => text().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   @ReferenceName('destinationAccountCandidates')
-  TextColumn get destinationAccountId =>
-      text().nullable().references(Accounts, #id, onDelete: KeyAction.restrict)();
-  TextColumn get categoryId =>
-      text().nullable().references(Categories, #id, onDelete: KeyAction.restrict)();
-  TextColumn get paymentMethodId =>
-      text().nullable().references(PaymentMethods, #id, onDelete: KeyAction.restrict)();
+  TextColumn get destinationAccountId => text().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  TextColumn get categoryId => text().nullable().references(
+    Categories,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  TextColumn get paymentMethodId => text().nullable().references(
+    PaymentMethods,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   TextColumn get description => text().nullable()();
   TextColumn get partyDetails => text().nullable()();
   TextColumn get sourceContext => text().nullable()();
   RealColumn get confidence => real().withDefault(const Constant(0))();
   TextColumn get statusEvidence => text()();
-  TextColumn get candidateState => text().withDefault(
-    const Constant('needs_review'),
-  )();
+  TextColumn get candidateState =>
+      text().withDefault(const Constant('needs_review'))();
   @ReferenceName('candidateDuplicateReferences')
-  TextColumn get duplicateOfTransactionId =>
-      text().nullable().references(Transactions, #id, onDelete: KeyAction.restrict)();
+  TextColumn get duplicateOfTransactionId => text().nullable().references(
+    Transactions,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   @ReferenceName('candidateConfirmedTransactions')
-  TextColumn get confirmedTransactionId =>
-      text().nullable().references(Transactions, #id, onDelete: KeyAction.restrict)();
+  TextColumn get confirmedTransactionId => text().nullable().references(
+    Transactions,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   DateTimeColumn get receivedAt => dateTime()();
   TextColumn get sourceMetadataJson => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
@@ -328,12 +380,17 @@ class CandidateDuplicateLinks extends Table {
     #id,
     onDelete: KeyAction.cascade,
   )();
-  TextColumn get relatedTransactionId =>
-      text().nullable().references(Transactions, #id, onDelete: KeyAction.restrict)();
+  TextColumn get relatedTransactionId => text().nullable().references(
+    Transactions,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   @ReferenceName('relatedCandidateLinks')
-  TextColumn get relatedCandidateId => text()
-      .nullable()
-      .references(DetectedTransactionCandidates, #id, onDelete: KeyAction.restrict)();
+  TextColumn get relatedCandidateId => text().nullable().references(
+    DetectedTransactionCandidates,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   TextColumn get fingerprintType => text()();
   RealColumn get similarityScore => real()();
   DateTimeColumn get createdAt => dateTime()();
@@ -356,7 +413,8 @@ class CandidateFingerprints extends Table {
     onDelete: KeyAction.cascade,
   )();
   TextColumn get fingerprintHash => text()();
-  IntColumn get fingerprintVersion => integer().withDefault(const Constant(1))();
+  IntColumn get fingerprintVersion =>
+      integer().withDefault(const Constant(1))();
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -396,16 +454,25 @@ class ImportRows extends Table {
   TextColumn get parsedCategoryName => text().nullable()();
   TextColumn get parseErrorsJson => text().nullable()();
   @ReferenceName('importDuplicateReferences')
-  TextColumn get duplicateOfTransactionId =>
-      text().nullable().references(Transactions, #id, onDelete: KeyAction.restrict)();
-  TextColumn get userDecision => text().withDefault(const Constant('pending'))();
+  TextColumn get duplicateOfTransactionId => text().nullable().references(
+    Transactions,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  TextColumn get userDecision =>
+      text().withDefault(const Constant('pending'))();
   @ReferenceName('importCandidates')
-  TextColumn get candidateId => text()
-      .nullable()
-      .references(DetectedTransactionCandidates, #id, onDelete: KeyAction.restrict)();
+  TextColumn get candidateId => text().nullable().references(
+    DetectedTransactionCandidates,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   @ReferenceName('importCommittedTransactions')
-  TextColumn get committedTransactionId =>
-      text().nullable().references(Transactions, #id, onDelete: KeyAction.restrict)();
+  TextColumn get committedTransactionId => text().nullable().references(
+    Transactions,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -574,9 +641,12 @@ Future<AppDatabase> openLocalDatabase() async {
   final directory = await getApplicationSupportDirectory();
   final file = File(p.join(directory.path, 'hisaab_local.sqlite'));
   return AppDatabase(
-    NativeDatabase.createInBackground(file, setup: (database) {
-      database.execute('PRAGMA foreign_keys = ON');
-      database.execute('PRAGMA journal_mode = WAL');
-    }),
+    NativeDatabase.createInBackground(
+      file,
+      setup: (database) {
+        database.execute('PRAGMA foreign_keys = ON');
+        database.execute('PRAGMA journal_mode = WAL');
+      },
+    ),
   );
 }
