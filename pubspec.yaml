@@ -43,6 +43,8 @@ dependencies:
   intl: ^0.20.3
   csv: ^8.0.0
   crypto: ^3.0.8
+  file_picker: ^10.3.10
+  share_plus: ^10.1.4
 
 dev_dependencies:
   flutter_test:
