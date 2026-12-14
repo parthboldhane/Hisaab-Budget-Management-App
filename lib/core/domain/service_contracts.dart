@@ -131,9 +131,16 @@ abstract interface class CsvDataService {
 }
 
 abstract interface class LocalBackupService {
-  Future<LocalBackup> createBackup({String? label});
-  Future<BackupValidation> validateBackup(String backupContents);
-  Future<void> restoreBackup(String backupContents, {required bool confirmed});
+  Future<LocalBackup> createBackup({String? label, String? password});
+  Future<BackupValidation> validateBackup(
+    String backupContents, {
+    String? password,
+  });
+  Future<void> restoreBackup(
+    String backupContents, {
+    required bool confirmed,
+    String? password,
+  });
 }
 
 abstract interface class NotificationTrackingAdapter {
@@ -145,13 +152,16 @@ abstract interface class NotificationTrackingAdapter {
   Future<void> setAllowedSourcePackages(Set<String> packageNames);
   Future<List<NormalizedCandidateInput>> drainPendingCandidates();
   Future<void> acknowledgePendingCandidates(Set<String> externalReferences);
+  Future<void> showBudgetAlert({required String title, required String body});
   bool get canReceiveNotifications;
 }
 
 abstract interface class LocalSecurityService {
-  Future<bool> authenticate();
+  Future<bool> authenticate(String pin);
   Future<void> setPin(String pin);
   Future<void> clearPin();
+  Future<bool> canUseBiometrics();
+  Future<bool> authenticateWithBiometrics();
 }
 
 abstract interface class HisaabServices {

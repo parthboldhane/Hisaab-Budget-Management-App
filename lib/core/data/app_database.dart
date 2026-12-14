@@ -584,17 +584,29 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> _seedDefaults() async {
     final now = DateTime.now().toUtc();
-    const seedCategories = <(String, String)>[
-      ('00000000-0000-4000-8000-000000000001', 'Food & Groceries'),
-      ('00000000-0000-4000-8000-000000000002', 'Transportation'),
-      ('00000000-0000-4000-8000-000000000003', 'Education'),
-      ('00000000-0000-4000-8000-000000000004', 'Shopping'),
-      ('00000000-0000-4000-8000-000000000005', 'Entertainment'),
-      ('00000000-0000-4000-8000-000000000006', 'Healthcare'),
-      ('00000000-0000-4000-8000-000000000007', 'Bills & Utilities'),
-      ('00000000-0000-4000-8000-000000000008', 'Housing'),
-      ('00000000-0000-4000-8000-000000000009', 'Personal Care'),
-      ('00000000-0000-4000-8000-000000000010', 'Other/Custom'),
+    const seedCategoryNames = <String>[
+      'Housing',
+      'Utilities',
+      'Groceries',
+      'Dining',
+      'Transport',
+      'Health',
+      'Education',
+      'Entertainment',
+      'Shopping',
+      'Travel',
+      'Insurance',
+      'Savings',
+      'Debt',
+      'Gifts',
+      'Other',
+    ];
+    final seedCategories = <(String, String)>[
+      for (var index = 0; index < seedCategoryNames.length; index++)
+        (
+          '00000000-0000-4000-8000-${(index + 1).toString().padLeft(12, '0')}',
+          seedCategoryNames[index],
+        ),
     ];
     await batch((batch) {
       for (final (id, name) in seedCategories) {

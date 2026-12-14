@@ -4,6 +4,11 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -85,6 +90,13 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         }
                     }
+                    "showBudgetAlert" -> {
+                        val title = call.argument<String>("title") ?: "HISAAB budget alert"
+                        val body = call.argument<String>("body")
+                            ?: "A budget threshold or limit was reached."
+                        showBudgetAlert(title, body)
+                        result.success(null)
+                    }
                     "openSettings" -> {
                         try {
                             preferences().edit().putBoolean("access_requested", true).apply()
@@ -111,6 +123,31 @@ class MainActivity : FlutterActivity() {
         synchronized(HisaabNotificationListenerService.queueLock) {
             preferences().edit().remove("pending_candidates").apply()
         }
+    }
+
+    private fun showBudgetAlert(title: String, body: String) {
+        val channelId = "hisaab_budget_alerts"
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "Budget alerts",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Local alerts when budgets reach thresholds or limits"
+            }
+            manager.createNotificationChannel(channel)
+        }
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(this).notify(
+            System.currentTimeMillis().toInt(),
+            notification
+        )
     }
 
     private fun listSourceApps(): List<Map<String, String>> {

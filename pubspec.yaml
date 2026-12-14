@@ -45,6 +45,10 @@ dependencies:
   crypto: ^3.0.8
   file_picker: ^10.3.10
   share_plus: ^10.1.4
+  flutter_local_notifications: ^19.5.0
+  local_auth: ^2.3.0
+  encrypt: ^5.0.3
+  pointycastle: ^3.9.1
 
 dev_dependencies:
   flutter_test:

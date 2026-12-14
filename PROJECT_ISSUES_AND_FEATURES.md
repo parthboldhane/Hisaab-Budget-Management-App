@@ -87,3 +87,21 @@ The audit report is the only file added by this audit. `readthisfirst` was not m
 4. Align the documented default expense categories with the implementation.
 5. Add Android device-level checks for notification permission grant, denial, revocation, and candidate-only capture before claiming those behaviors are fully verified.
 6. Review the uncommitted changes and decide whether `readthisfirst` should be published. No files have been staged or published.
+
+## K. Post-Audit Implementation Status
+
+The following concrete implementation gaps from this report have now been addressed:
+
+- Added a dedicated account detail view with opening balance, current balance, account metadata, and recent ledger transactions.
+- Added candidate-to-candidate duplicate resolution in addition to duplicate linking against a confirmed transaction.
+- Added a PIN-based app lock with a salted SHA-256 hash stored in local settings.
+- Added local in-app budget threshold/limit alerts controlled by the existing budget-alert preference.
+- Aligned the default category seed set with the 15-category database specification.
+- Added PEM/P12/PFX signing-material ignore patterns.
+
+The remaining publication decisions are:
+
+- Encrypted backups and database encryption remain an explicit product/security decision.
+- Android notification grant/deny/revoke behavior still requires real-device instrumentation.
+- Migration compatibility from any previously shipped schema remains unverified until a real prior database is available.
+- SMS remains disabled until Android distribution-policy eligibility is confirmed.

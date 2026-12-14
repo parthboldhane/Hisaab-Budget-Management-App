@@ -2642,6 +2642,71 @@ class DriftHisaabRepository
   }
 
   @override
+  Future<void> markCandidateDuplicateAgainstCandidate(
+    String id, {
+    required String duplicateOfCandidateId,
+  }) async {
+    if (id == duplicateOfCandidateId) {
+      throw const ValidationException(
+        'A candidate cannot be marked duplicate of itself.',
+      );
+    }
+    await database.transaction(() async {
+      final duplicateOf =
+          await (database.select(database.detectedTransactionCandidates)..where(
+                (row) =>
+                    row.id.equals(duplicateOfCandidateId) &
+                    row.candidateState.isIn(<String>[
+                      'needs_review',
+                      'duplicate_review_pending',
+                    ]),
+              ))
+              .getSingleOrNull();
+      if (duplicateOf == null) {
+        throw RecordNotFoundException(
+          'Reviewable duplicate candidate $duplicateOfCandidateId was not found.',
+        );
+      }
+      final now = _utcNow();
+      final updated =
+          await (database.update(database.detectedTransactionCandidates)..where(
+                (row) =>
+                    row.id.equals(id) &
+                    row.candidateState.isIn(<String>[
+                      'needs_review',
+                      'duplicate_review_pending',
+                    ]),
+              ))
+              .write(
+                DetectedTransactionCandidatesCompanion(
+                  candidateState: const Value('ignored'),
+                  updatedAt: Value(now),
+                ),
+              );
+      if (updated == 0) {
+        throw RecordNotFoundException(
+          'Reviewable candidate $id was not found or was already decided.',
+        );
+      }
+      await database
+          .into(database.candidateDuplicateLinks)
+          .insert(
+            CandidateDuplicateLinksCompanion.insert(
+              id: _newId(),
+              candidateId: id,
+              relatedCandidateId: Value(duplicateOfCandidateId),
+              fingerprintType: 'user_confirmed_candidate_duplicate',
+              similarityScore: 1,
+              createdAt: now,
+            ),
+          );
+      await (database.update(database.importRows)
+            ..where((row) => row.candidateId.equals(id)))
+          .write(const ImportRowsCompanion(userDecision: Value('rejected')));
+    });
+  }
+
+  @override
   Future<T?> getSetting<T>(String key) async {
     final row = await (database.select(
       database.userSettings,

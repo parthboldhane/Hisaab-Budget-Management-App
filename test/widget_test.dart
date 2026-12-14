@@ -130,6 +130,10 @@ void main() {
       'crypto',
       'file_picker',
       'share_plus',
+      'flutter_local_notifications',
+      'local_auth',
+      'encrypt',
+      'pointycastle',
     });
 
     for (final manifestPath in <String>[

@@ -1,6 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:crypto/crypto.dart';
+import 'package:uuid/uuid.dart';
+import 'package:local_auth/local_auth.dart';
 
 import '../domain/backend_errors.dart';
 import '../domain/ledger_models.dart';
@@ -109,6 +113,18 @@ class MethodChannelNotificationTrackingAdapter
     );
   }
 
+  @override
+  Future<void> showBudgetAlert({
+    required String title,
+    required String body,
+  }) async {
+    if (!_isAndroid) return;
+    await _channel.invokeMethod<void>('showBudgetAlert', <String, Object>{
+      'title': title,
+      'body': body,
+    });
+  }
+
   NormalizedCandidateInput _candidateFromPlatform(Map<Object?, Object?> row) {
     final occurredAt = DateTime.parse(row['occurredAt']! as String).toUtc();
     return NormalizedCandidateInput(
@@ -179,19 +195,63 @@ class CandidateOnlyTrackingBridge {
   }
 }
 
-class DeferredLocalSecurityService implements LocalSecurityService {
-  const DeferredLocalSecurityService();
+class PinLocalSecurityService implements LocalSecurityService {
+  PinLocalSecurityService({required this.settings, Uuid? uuid})
+    : _uuid = uuid ?? const Uuid();
+
+  final SettingsRepository settings;
+  final Uuid _uuid;
+  final LocalAuthentication _localAuth = LocalAuthentication();
 
   @override
-  Future<bool> authenticate() => Future<bool>.error(
-    UnsupportedError('Biometric and PIN authentication are deferred.'),
-  );
+  Future<bool> authenticate(String pin) async {
+    final stored = await settings.getSetting<Object?>('app_lock_pin');
+    if (stored is! Map) return false;
+    final salt = stored['salt'];
+    final hash = stored['hash'];
+    if (salt is! String || hash is! String) return false;
+    return _hashPin(pin, salt) == hash;
+  }
 
   @override
-  Future<void> clearPin() =>
-      Future<void>.error(UnsupportedError('PIN management is deferred.'));
+  Future<void> setPin(String pin) async {
+    if (!RegExp(r'^\d{4,8}$').hasMatch(pin)) {
+      throw const ValidationException('PIN must contain 4 to 8 digits.');
+    }
+    final salt = _uuid.v4();
+    await settings.setSetting<Object?>('app_lock_pin', <String, String>{
+      'salt': salt,
+      'hash': _hashPin(pin, salt),
+    });
+    await settings.setSetting<String>('app_lock_mode', 'pin');
+  }
 
   @override
-  Future<void> setPin(String pin) =>
-      Future<void>.error(UnsupportedError('PIN management is deferred.'));
+  Future<void> clearPin() async {
+    await settings.setSetting<Object?>('app_lock_pin', null);
+    await settings.setSetting<String>('app_lock_mode', 'off');
+  }
+
+  @override
+  Future<bool> canUseBiometrics() async {
+    if (!Platform.isAndroid) return false;
+    final canCheck = await _localAuth.canCheckBiometrics;
+    final supported = await _localAuth.isDeviceSupported();
+    return canCheck && supported;
+  }
+
+  @override
+  Future<bool> authenticateWithBiometrics() async {
+    if (!await canUseBiometrics()) return false;
+    return _localAuth.authenticate(
+      localizedReason: 'Unlock HISAAB',
+      options: const AuthenticationOptions(
+        biometricOnly: false,
+        stickyAuth: true,
+      ),
+    );
+  }
+
+  String _hashPin(String pin, String salt) =>
+      sha256.convert(utf8.encode('$salt:$pin')).toString();
 }

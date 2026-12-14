@@ -101,6 +101,10 @@ abstract interface class CandidateRepository {
     String id, {
     required String transactionId,
   });
+  Future<void> markCandidateDuplicateAgainstCandidate(
+    String id, {
+    required String duplicateOfCandidateId,
+  });
   Future<void> ignoreCandidate(String id);
 }
 

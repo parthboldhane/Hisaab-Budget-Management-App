@@ -29,9 +29,11 @@ class HisaabNotificationListenerService : NotificationListenerService() {
             extras.getCharSequence("android.bigText")?.toString().orEmpty(),
             extras.getCharSequence("android.subText")?.toString().orEmpty()
         ).filter { it.isNotBlank() }.joinToString(" ")
-        val amount = parseAmountMinor(text) ?: return
-        val kind = parseDirection(text) ?: return
-        val status = parseStatus(text)
+        val amount = UpiNotificationParser.parseAmountMinor(text, packageName) ?: return
+        val kind = UpiNotificationParser.parseDirection(text) ?: return
+        val status = UpiNotificationParser.parseStatus(text)
+        val party = UpiNotificationParser.parseParty(text)
+        val transactionReference = UpiNotificationParser.parseTransactionReference(text)
         val timestamp = statusBarNotification.postTime
         val eventDate = Date(timestamp)
         val timezone = TimeZone.getDefault()
@@ -51,16 +53,25 @@ class HisaabNotificationListenerService : NotificationListenerService() {
             put("occurredLocalOffsetMinutes", offsetMinutes)
             put("occurredTimezoneId", timezone.id)
             put("localDateKey", localDate)
-            put("externalReference", hashReference(statusBarNotification.key))
+            put("externalReference", transactionReference
+                ?: hashReference("$packageName|$amount|$kind|${timestamp / 60_000}"))
+            put("partyDetails", party)
+            put("sourceContext", title.takeIf { it.isNotBlank() })
             put("confidence", if (status == "successful") 0.8 else 0.6)
         }
         enqueue(candidate)
     }
 
-    private fun parseAmountMinor(text: String): Long? {
-        val match = AMOUNT_REGEX.find(text) ?: return null
+    private fun parseAmountMinor(text: String, packageName: String): Long? {
+        val match = AMOUNT_REGEX.find(text)
+            ?: if (UPI_PACKAGE_NAMES.any { packageName.contains(it, ignoreCase = true) }) {
+                PLAIN_AMOUNT_REGEX.find(text)
+            } else {
+                null
+            }
+            ?: return null
         return try {
-            BigDecimal(match.groupValues[1].replace(",", ""))
+            BigDecimal(match.groupValues[1].replace(",", "").replace(" ", ""))
                 .setScale(2, RoundingMode.UNNECESSARY)
                 .movePointRight(2)
                 .longValueExact()
@@ -70,6 +81,19 @@ class HisaabNotificationListenerService : NotificationListenerService() {
         } catch (_: NumberFormatException) {
             null
         }
+    }
+
+    private fun parseParty(text: String): String? {
+        val match = PARTY_REGEX.find(text) ?: return null
+        return match.groupValues[1]
+            .trim()
+            .trim('"', '(', ')', '.', ',')
+            .takeIf { it.isNotBlank() }
+    }
+
+    private fun parseTransactionReference(text: String): String? {
+        val match = REFERENCE_REGEX.find(text) ?: return null
+        return match.groupValues[1].replace(Regex("[^A-Za-z0-9]"), "").takeIf { it.isNotBlank() }
     }
 
     private fun parseDirection(text: String): String? {
@@ -117,6 +141,27 @@ class HisaabNotificationListenerService : NotificationListenerService() {
         private val AMOUNT_REGEX = Regex(
             """(?:₹|INR|Rs\.?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
             RegexOption.IGNORE_CASE
+        )
+        private val PLAIN_AMOUNT_REGEX = Regex(
+            """(?:amount|value)\s*(?:of\s*)?[:=-]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
+            RegexOption.IGNORE_CASE
+        )
+        private val PARTY_REGEX = Regex(
+            """(?:to|from|at|by)\s+([A-Za-z0-9][A-Za-z0-9 .&_-]{1,60}?)(?=\s+(?:on|via|through|using|upto|for|₹|INR|Rs|ref|txn)|[.!])""",
+            RegexOption.IGNORE_CASE
+        )
+        private val REFERENCE_REGEX = Regex(
+            """(?:UPI(?:\s*ref(?:erence)?(?:\s*no)?|(?:\s*txn(?:\s*id)?))?|txn(?:\s*id)?|UTR)\s*[:=#-]?\s*([A-Za-z0-9]{6,35})""",
+            RegexOption.IGNORE_CASE
+        )
+        private val UPI_PACKAGE_NAMES = listOf(
+            "com.google.android.apps.nbu.paisa.user",
+            "com.google.android.apps.nbu",
+            "com.phonepe.app",
+            "net.one97.paytm",
+            "in.org.npci.upiapp",
+            "com.navi",
+            "navi"
         )
         private val INCOMING_WORDS = listOf("received", "credited", "deposit", "refund")
         private val OUTGOING_WORDS = listOf("paid", "payment", "debited", "purchase", "sent", "spent")

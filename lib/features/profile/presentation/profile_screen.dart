@@ -10,6 +10,7 @@ import '../../../core/data/backend_providers.dart';
 import '../../../core/design/hisaab_spacing.dart';
 import '../../../core/domain/backend_errors.dart';
 import '../../../core/domain/ledger_models.dart';
+import '../../../core/domain/money_formatter.dart';
 import '../../../core/domain/repository_contracts.dart';
 import '../../../core/widgets/error_state.dart';
 import '../../../core/widgets/loading_state.dart';
@@ -158,14 +159,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             const Divider(height: 1, indent: 56),
             _TrackingSettings(settings: settings),
             const Divider(height: 1, indent: 56),
-            const ListTile(
-              leading: Icon(Icons.lock_outline_rounded),
-              title: Text('App lock'),
-              subtitle: Text(
-                'PIN and biometric authentication are not implemented. No security protection is claimed.',
-              ),
-              trailing: Icon(Icons.block_outlined),
-            ),
+            _AppLockPreferences(settings: settings),
           ],
         ),
         const SizedBox(height: HisaabSpacing.md),
@@ -243,14 +237,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     final confirmed = await confirmAction(
       context,
       title: 'Create a local backup?',
-      message: 'The backup contains sensitive finance data. It is not encrypted by this app. Store the file securely.',
+      message: 'The backup contains sensitive finance data. You can password-encrypt it or create a legacy plaintext backup.',
       confirmLabel: 'Create backup',
     );
     if (!confirmed || !context.mounted) return;
+    final password = await _promptBackupPassword(context);
+    if (!context.mounted) return;
     try {
       final services = await ref.read(hisaabServicesProvider.future);
       final backup = await services.backups.createBackup(
         label: 'Created from Profile',
+        password: password,
       );
       if (!context.mounted) return;
       await _showLocalFile(
@@ -264,6 +261,66 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     } catch (error) {
       if (context.mounted) showActionError(context, error);
     }
+  }
+
+  Future<String?> _promptBackupPassword(BuildContext context) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Encrypt backup'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Password (8+ characters)',
+            helperText: 'Leave empty to keep plaintext backup.',
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(
+              dialogContext,
+              controller.text.isEmpty ? null : controller.text,
+            ),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Future<String?> _promptRestorePassword(BuildContext context) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Encrypted backup'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'Backup password'),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Validate'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
   }
 
   Future<void> _restoreBackup(BuildContext context, WidgetRef ref) async {
@@ -296,7 +353,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     if (!context.mounted) return;
     try {
       final services = await ref.read(hisaabServicesProvider.future);
-      final validation = await services.backups.validateBackup(contents);
+      if (!context.mounted) return;
+      String? password;
+      try {
+        final envelope = jsonDecode(contents);
+        if (envelope is Map &&
+            envelope['encryptedFormat'] == 'hisaab-aes256-cbc-hmac-sha256-v1') {
+          password = await _promptRestorePassword(context);
+          if (password == null || !context.mounted) return;
+        }
+      } on FormatException {
+        password = null;
+      }
+      final validation = await services.backups.validateBackup(
+        contents,
+        password: password,
+      );
       if (!context.mounted) return;
       if (!validation.valid) {
         if (context.mounted) {
@@ -324,7 +396,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         destructive: true,
       );
       if (!confirmed || !context.mounted) return;
-      await services.backups.restoreBackup(contents, confirmed: true);
+      await services.backups.restoreBackup(
+        contents,
+        confirmed: true,
+        password: password,
+      );
       ref.read(financeRevisionProvider.notifier).refresh();
       if (context.mounted) {
         ScaffoldMessenger.of(
@@ -423,6 +499,98 @@ class _LocalOnlyStatement extends StatelessWidget {
   );
 }
 
+class _AppLockPreferences extends ConsumerWidget {
+  const _AppLockPreferences({required this.settings});
+
+  final AsyncValue<Map<String, Object?>> settings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = settings.asData?.value['app_lock_mode'] == 'pin';
+    return ListTile(
+      leading: const Icon(Icons.lock_outline_rounded),
+      title: const Text('App lock'),
+      subtitle: Text(
+        enabled
+            ? 'PIN protection is enabled for app launch.'
+            : 'PIN protection is off.',
+      ),
+      trailing: Switch(
+        value: enabled,
+        onChanged: (value) async {
+          if (value) {
+            await _setPin(context, ref);
+          } else {
+            await _clearPin(context, ref);
+          }
+        },
+      ),
+    );
+  }
+
+  Future<void> _setPin(BuildContext context, WidgetRef ref) async {
+    final controller = TextEditingController();
+    final pin = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Set a PIN'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          maxLength: 8,
+          decoration: const InputDecoration(labelText: '4 to 8 digits'),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Save PIN'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (pin == null || !context.mounted) return;
+    try {
+      final services = await ref.read(hisaabServicesProvider.future);
+      await services.localSecurity.setPin(pin);
+      ref.read(financeRevisionProvider.notifier).refresh();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('App lock enabled.')));
+      }
+    } on BackendException catch (error) {
+      if (context.mounted) showActionError(context, error);
+    } catch (error) {
+      if (context.mounted) showActionError(context, error);
+    }
+  }
+
+  Future<void> _clearPin(BuildContext context, WidgetRef ref) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Turn off app lock?',
+      message: 'The PIN will be removed and app data will open directly.',
+      confirmLabel: 'Turn off',
+      destructive: true,
+    );
+    if (!confirmed || !context.mounted) return;
+    try {
+      final services = await ref.read(hisaabServicesProvider.future);
+      await services.localSecurity.clearPin();
+      ref.read(financeRevisionProvider.notifier).refresh();
+    } on BackendException catch (error) {
+      if (context.mounted) showActionError(context, error);
+    } catch (error) {
+      if (context.mounted) showActionError(context, error);
+    }
+  }
+}
+
 class _NotificationPreferences extends ConsumerWidget {
   const _NotificationPreferences({required this.settings});
 
@@ -435,7 +603,7 @@ class _NotificationPreferences extends ConsumerWidget {
       leading: const Icon(Icons.notifications_outlined),
       title: const Text('Notification preferences'),
       subtitle: const Text(
-        'Budget alert preference is saved locally; notification delivery is not implemented.',
+        'Show local budget alerts when spending reaches a threshold or limit.',
       ),
       trailing: Switch(
         value: enabled,
@@ -717,7 +885,11 @@ class _AccountsDialog extends ConsumerWidget {
                       for (final account in items)
                         ListTile(
                           title: Text(account.name),
-                          subtitle: Text(account.currencyCode),
+                          subtitle: Text(
+                            '${account.currencyCode} · Balance ${formatMoneyMinor(account.balanceMinor, currencyCode: account.currencyCode)}',
+                          ),
+                          onTap: () =>
+                              _showAccountDetail(context, ref, account),
                           trailing: Wrap(
                             children: <Widget>[
                               IconButton(
@@ -796,6 +968,66 @@ class _AccountsDialog extends ConsumerWidget {
     } catch (error) {
       if (context.mounted) showActionError(context, error);
     }
+  }
+
+  Future<void> _showAccountDetail(
+    BuildContext context,
+    WidgetRef ref,
+    AccountBalance account,
+  ) async {
+    final services = await ref.read(hisaabServicesProvider.future);
+    final transactions = await services.transactions.listTransactions(
+      TransactionFilter(accountId: account.accountId),
+      page: const PageRequest(limit: 100),
+    );
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(account.name),
+        content: SizedBox(
+          width: 520,
+          height: 420,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('Type: ${account.kind}'),
+              Text(
+                'Opening balance: ${formatMoneyMinor(account.openingBalanceMinor, currencyCode: account.currencyCode)}',
+              ),
+              Text(
+                'Current balance: ${formatMoneyMinor(account.balanceMinor, currencyCode: account.currencyCode)}',
+              ),
+              const Divider(),
+              Expanded(
+                child: transactions.isEmpty
+                    ? const Center(child: Text('No ledger transactions yet.'))
+                    : ListView(
+                        children: <Widget>[
+                          for (final transaction in transactions)
+                            ListTile(
+                              dense: true,
+                              title: Text(
+                                '${transaction.kind.name} · ${formatMoneyMinor(transaction.amountMinor, currencyCode: transaction.currencyCode)}',
+                              ),
+                              subtitle: Text(
+                                '${transaction.localDateKey}${transaction.description == null ? '' : ' · ${transaction.description}'}',
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 }
 

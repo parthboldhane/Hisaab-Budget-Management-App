@@ -24,6 +24,7 @@ class BudgetsScreen extends ConsumerStatefulWidget {
 
 class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  String? _lastBudgetAlertKey;
 
   String get _periodKey => monthPeriodKey(_month);
 
@@ -35,6 +36,9 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
     final categories = ref.watch(
       categoriesProvider((LedgerKind.expense, false)),
     );
+    final settings = ref.watch(localSettingsProvider);
+    final alertsEnabled =
+        settings.asData?.value['budget_alerts_enabled'] == true;
 
     return ListView(
       padding: const EdgeInsets.all(HisaabSpacing.page),
@@ -94,7 +98,10 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
             message: 'Budgets could not be loaded. $error',
             onRetry: () => ref.invalidate(budgetSnapshotProvider(_periodKey)),
           ),
-          data: (snapshot) => _budgetList(snapshot, categories),
+          data: (snapshot) {
+            _maybeShowBudgetAlert(snapshot, alertsEnabled);
+            return _budgetList(snapshot, categories, alertsEnabled);
+          },
         ),
         const SizedBox(height: HisaabSpacing.section),
         _savingsSection(goals),
@@ -108,6 +115,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
   Widget _budgetList(
     BudgetSnapshotList snapshot,
     AsyncValue<List<CategoryRecord>> categories,
+    bool alertsEnabled,
   ) {
     if (snapshot.items.isEmpty) {
       return const EmptyState(
@@ -120,18 +128,52 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
       for (final item in categories.asData?.value ?? <CategoryRecord>[])
         item.id: item.name,
     };
-    return SurfaceGroup(
-      title: 'Plans and category budgets',
+    final alerts = alertsEnabled
+        ? snapshot.items
+              .where((item) {
+                final threshold = item.budget.alertThresholdMinor;
+                return (threshold != null && item.actualMinor >= threshold) ||
+                    (item.limitMinor > 0 &&
+                        item.actualMinor >= item.limitMinor);
+              })
+              .toList(growable: false)
+        : <BudgetSnapshot>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        for (final item in snapshot.items)
-          _BudgetRow(
-            snapshot: item,
-            categoryName: names[item.budget.categoryId],
-            onEdit: item.budget.mode == BudgetMode.fixedAmount
-                ? () => _editFixedBudget(item.budget)
-                : null,
-            onArchive: () => _archiveBudget(item.budget),
+        if (alerts.isNotEmpty)
+          Card(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(HisaabSpacing.md),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.notifications_active_outlined),
+                  const SizedBox(width: HisaabSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      '${alerts.length} budget alert${alerts.length == 1 ? '' : 's'}: spending reached a threshold or limit.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
+        if (alerts.isNotEmpty) const SizedBox(height: HisaabSpacing.sm),
+        SurfaceGroup(
+          title: 'Plans and category budgets',
+          children: <Widget>[
+            for (final item in snapshot.items)
+              _BudgetRow(
+                snapshot: item,
+                categoryName: names[item.budget.categoryId],
+                onEdit: item.budget.mode == BudgetMode.fixedAmount
+                    ? () => _editFixedBudget(item.budget)
+                    : null,
+                onArchive: () => _archiveBudget(item.budget),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -333,6 +375,30 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
     } catch (error) {
       if (mounted) showActionError(context, error);
     }
+  }
+
+  Future<void> _maybeShowBudgetAlert(
+    BudgetSnapshotList snapshot,
+    bool alertsEnabled,
+  ) async {
+    if (!alertsEnabled) return;
+    final alerts = snapshot.items
+        .where((item) {
+          final threshold = item.budget.alertThresholdMinor;
+          return (threshold != null && item.actualMinor >= threshold) ||
+              (item.limitMinor > 0 && item.actualMinor >= item.limitMinor);
+        })
+        .toList(growable: false);
+    if (alerts.isEmpty) return;
+    final key = '$_periodKey:${alerts.map((item) => item.budget.id).join(',')}';
+    if (_lastBudgetAlertKey == key) return;
+    _lastBudgetAlertKey = key;
+    final services = await ref.read(hisaabServicesProvider.future);
+    await services.notificationTracking.showBudgetAlert(
+      title: 'HISAAB budget alert',
+      body:
+          '${alerts.length} budget${alerts.length == 1 ? '' : 's'} reached a threshold or limit.',
+    );
   }
 
   void _refresh() {

@@ -89,6 +89,15 @@ void main() {
     expect(formatMoneyMinor(1), '₹0.01');
   });
 
+  test('PIN app lock stores a salted hash and verifies correctly', () async {
+    final security = PinLocalSecurityService(settings: repository);
+    await security.setPin('1234');
+    expect(await security.authenticate('1234'), isTrue);
+    expect(await security.authenticate('0000'), isFalse);
+    await security.clearPin();
+    expect(await security.authenticate('1234'), isFalse);
+  });
+
   test(
     'income, expenses, and one-row transfers update balances correctly',
     () async {
@@ -391,6 +400,42 @@ void main() {
       await temp.delete(recursive: true);
     },
   );
+
+  test('candidate-to-candidate duplicate resolution is recorded', () async {
+    final account = await repository.createAccount(
+      const AccountInput(name: 'Cash', kind: 'cash', currencyCode: 'INR'),
+    );
+    final first = await repository.submitCandidate(
+      candidate(
+        accountId: account.accountId,
+        amount: 777,
+        at: utc(2025, 8, 1, 9),
+        externalReference: 'source-a',
+      ),
+    );
+    final second = await repository.submitCandidate(
+      candidate(
+        accountId: account.accountId,
+        amount: 778,
+        at: utc(2025, 8, 2, 10),
+        externalReference: 'source-b',
+      ),
+    );
+
+    await repository.markCandidateDuplicateAgainstCandidate(
+      first.id,
+      duplicateOfCandidateId: second.id,
+    );
+
+    final rows = await (database.select(
+      database.detectedTransactionCandidates,
+    )..where((row) => row.id.equals(first.id))).get();
+    expect(rows.single.candidateState, 'ignored');
+    final links = await (database.select(
+      database.candidateDuplicateLinks,
+    )..where((row) => row.candidateId.equals(first.id))).get();
+    expect(links.single.relatedCandidateId, second.id);
+  });
 
   test('ignored candidate never affects balances or reports', () async {
     final account = await repository.createAccount(
@@ -832,6 +877,41 @@ void main() {
       await temp.delete(recursive: true);
     },
   );
+
+  test('encrypted backup requires the correct password', () async {
+    await repository.createAccount(
+      const AccountInput(
+        name: 'Encrypted cash',
+        kind: 'cash',
+        currencyCode: 'INR',
+      ),
+    );
+    final temp = await Directory.systemTemp.createTemp(
+      'hisaab-encrypted-backup-',
+    );
+    final files = LocalFileServices(
+      database: database,
+      transactions: repository,
+      candidates: repository,
+      directoryProvider: () async => temp,
+    );
+    final backup = await files.createBackup(
+      label: 'encrypted test',
+      password: 'strong-password',
+    );
+    expect(backup.encrypted, isTrue);
+    final contents = await File(backup.filePath).readAsString();
+    expect(contents, isNot(contains('Encrypted cash')));
+    expect(
+      (await files.validateBackup(contents, password: 'wrong-password')).valid,
+      isFalse,
+    );
+    expect(
+      (await files.validateBackup(contents, password: 'strong-password')).valid,
+      isTrue,
+    );
+    await temp.delete(recursive: true);
+  });
 
   test('denied tracking leaves manual transaction entry available', () async {
     final account = await repository.createAccount(

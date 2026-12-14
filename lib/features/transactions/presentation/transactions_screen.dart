@@ -590,44 +590,77 @@ class _CandidateQueue extends StatelessWidget {
         const TransactionFilter(),
         page: const PageRequest(limit: 1000),
       );
+      final candidates = await services.candidates.listCandidates(
+        states: const <CandidateState>{
+          CandidateState.needsReview,
+          CandidateState.duplicateReviewPending,
+        },
+      );
       if (!context.mounted) return;
-      if (transactions.isEmpty) {
+      if (transactions.isEmpty &&
+          candidates.where((candidate) => candidate.id != item.id).isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('There are no confirmed transactions to link.'),
+            content: Text(
+              'There are no confirmed transactions or candidates to link.',
+            ),
           ),
         );
         return;
       }
-      final transactionId = await showDialog<String>(
+      final selection = await showDialog<(String, bool)>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Select the matching transaction'),
+          title: const Text('Select the matching record'),
           content: SizedBox(
             width: 520,
             height: 420,
             child: ListView.builder(
-              itemCount: transactions.length,
+              itemCount:
+                  transactions.length +
+                  candidates
+                      .where((candidate) => candidate.id != item.id)
+                      .length,
               itemBuilder: (context, index) {
-                final transaction = transactions[index];
-                final matches = item.matches.any(
-                  (match) =>
-                      match.relatedType == 'transaction' &&
-                      match.relatedId == transaction.id,
-                );
+                if (index < transactions.length) {
+                  final transaction = transactions[index];
+                  final matches = item.matches.any(
+                    (match) =>
+                        match.relatedType == 'transaction' &&
+                        match.relatedId == transaction.id,
+                  );
+                  return ListTile(
+                    leading: Icon(
+                      matches
+                          ? Icons.link_rounded
+                          : Icons.receipt_long_outlined,
+                    ),
+                    title: Text(
+                      '${transaction.kind.name} · '
+                      '${formatMoneyMinor(transaction.amountMinor, currencyCode: transaction.currencyCode)}',
+                    ),
+                    subtitle: Text(
+                      '${transaction.localDateKey} · '
+                      '${transaction.description ?? transaction.source.name}',
+                    ),
+                    onTap: () =>
+                        Navigator.pop(dialogContext, (transaction.id, false)),
+                  );
+                }
+                final candidate = candidates
+                    .where((candidate) => candidate.id != item.id)
+                    .elementAt(index - transactions.length);
                 return ListTile(
-                  leading: Icon(
-                    matches ? Icons.link_rounded : Icons.receipt_long_outlined,
-                  ),
+                  leading: const Icon(Icons.copy_all_outlined),
                   title: Text(
-                    '${transaction.kind.name} · '
-                    '${formatMoneyMinor(transaction.amountMinor, currencyCode: transaction.currencyCode)}',
+                    'Candidate · '
+                    '${formatMoneyMinor(candidate.input.amountMinor, currencyCode: candidate.input.currencyCode)}',
                   ),
                   subtitle: Text(
-                    '${transaction.localDateKey} · '
-                    '${transaction.description ?? transaction.source.name}',
+                    '${candidate.input.localDateKey} · ${candidate.input.description ?? candidate.input.source.name}',
                   ),
-                  onTap: () => Navigator.pop(dialogContext, transaction.id),
+                  onTap: () =>
+                      Navigator.pop(dialogContext, (candidate.id, true)),
                 );
               },
             ),
@@ -640,18 +673,25 @@ class _CandidateQueue extends StatelessWidget {
           ],
         ),
       );
-      if (transactionId == null || !context.mounted) return;
+      if (selection == null || !context.mounted) return;
       final confirmed = await confirmAction(
         context,
         title: 'Mark candidate as duplicate?',
-        message: 'The candidate will be ignored and linked to the selected confirmed transaction. It will not affect balances or reports.',
+        message: 'The candidate will be ignored and linked to the selected record. It will not affect balances or reports.',
         confirmLabel: 'Mark duplicate',
       );
       if (!confirmed || !context.mounted) return;
-      await services.candidates.markCandidateDuplicate(
-        item.id,
-        transactionId: transactionId,
-      );
+      if (selection.$2) {
+        await services.candidates.markCandidateDuplicateAgainstCandidate(
+          item.id,
+          duplicateOfCandidateId: selection.$1,
+        );
+      } else {
+        await services.candidates.markCandidateDuplicate(
+          item.id,
+          transactionId: selection.$1,
+        );
+      }
       onAction();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

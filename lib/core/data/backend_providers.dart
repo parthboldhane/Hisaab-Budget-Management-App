@@ -70,7 +70,7 @@ final hisaabServicesProvider = FutureProvider<HisaabServices>((ref) async {
     csv: files,
     backups: files,
     notificationTracking: MethodChannelNotificationTrackingAdapter(),
-    localSecurity: const DeferredLocalSecurityService(),
+    localSecurity: PinLocalSecurityService(settings: repository),
   );
 });
 

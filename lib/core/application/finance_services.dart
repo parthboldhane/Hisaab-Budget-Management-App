@@ -78,6 +78,14 @@ class CandidateApplicationService {
 
   Future<void> markDuplicate(String id, {required String transactionId}) =>
       repository.markCandidateDuplicate(id, transactionId: transactionId);
+
+  Future<void> markDuplicateOfCandidate(
+    String id, {
+    required String duplicateOfCandidateId,
+  }) => repository.markCandidateDuplicateAgainstCandidate(
+    id,
+    duplicateOfCandidateId: duplicateOfCandidateId,
+  );
 }
 
 class BudgetApplicationService {

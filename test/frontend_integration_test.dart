@@ -280,14 +280,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('budget-category-picker')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Food & Groceries').last);
+    await tester.tap(find.text('Groceries').last);
     await tester.enterText(
       find.byKey(const Key('budget-limit-field')),
       '200.00',
     );
     await tester.tap(find.text('Save budget'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Edit Food & Groceries'));
+    await tester.tap(find.byTooltip('Edit Groceries'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('budget-limit-field')),
@@ -675,7 +675,7 @@ void main() {
     await tester.tap(categoriesAction);
     await tester.pumpAndSettle();
     final foodCategoryTile = find.ancestor(
-      of: find.text('Food & Groceries').last,
+      of: find.text('Groceries').last,
       matching: find.byType(ListTile),
     );
     await tester.tap(
@@ -699,7 +699,7 @@ void main() {
       kind: LedgerKind.expense,
     );
     final foodCategory = categories.singleWhere(
-      (category) => category.name == 'Food & Groceries',
+      (category) => category.name == 'Groceries',
     );
     final subcategories = await fixture.repository.listSubcategories(
       foodCategory.id,

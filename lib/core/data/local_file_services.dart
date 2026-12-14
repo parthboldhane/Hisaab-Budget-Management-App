@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:csv/csv.dart';
 import 'package:drift/drift.dart';
+import 'package:encrypt/encrypt.dart' as encrypt;
+import 'package:pointycastle/export.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
@@ -553,10 +555,51 @@ class LocalFileServices implements CsvDataService, LocalBackupService {
     });
   }
 
+  Uint8List _deriveKey(String password, Uint8List salt) {
+    final derivator = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64));
+    derivator.init(Pbkdf2Parameters(salt, 120000, 32));
+    return derivator.process(utf8.encode(password));
+  }
+
+  String _encodeEncryptedBackup(Map<String, Object?> payload, String password) {
+    final salt = encrypt.SecureRandom(32).bytes;
+    final iv = encrypt.SecureRandom(16).bytes;
+    final key = encrypt.Key(_deriveKey(password, salt));
+    final encrypter = encrypt.Encrypter(
+      encrypt.AES(key, mode: encrypt.AESMode.cbc, padding: 'PKCS7'),
+    );
+    final plaintext = utf8.encode(jsonEncode(payload));
+    final encrypted = encrypter
+        .encryptBytes(plaintext, iv: encrypt.IV(iv))
+        .bytes;
+    final saltBase64 = base64Encode(salt);
+    final ivBase64 = base64Encode(iv);
+    final cipherBase64 = base64Encode(encrypted);
+    final authenticated = Hmac(
+      sha256,
+      key.bytes,
+    ).convert(utf8.encode('$saltBase64.$ivBase64.$cipherBase64')).toString();
+    return jsonEncode(<String, Object>{
+      'encryptedFormat': 'hisaab-aes256-cbc-hmac-sha256-v1',
+      'iterations': 120000,
+      'salt': saltBase64,
+      'iv': ivBase64,
+      'ciphertext': cipherBase64,
+      'hmacSha256': authenticated,
+    });
+  }
+
   @override
-  Future<LocalBackup> createBackup({String? label}) async {
+  Future<LocalBackup> createBackup({String? label, String? password}) async {
     final payload = _payload(await _readTables());
-    final contents = _encodeBackup(payload);
+    if (password != null && password.length < 8) {
+      throw const ValidationException(
+        'Backup password must contain at least 8 characters.',
+      );
+    }
+    final contents = password == null
+        ? _encodeBackup(payload)
+        : _encodeEncryptedBackup(payload, password);
     final bytes = utf8.encode(contents);
     final now = DateTime.now().toUtc();
     final name = 'hisaab-backup-${_timestampName(now)}.json';
@@ -573,7 +616,7 @@ class LocalFileServices implements CsvDataService, LocalBackupService {
             createdAt: now,
             fileHash: digest,
             checksumAlgorithm: 'SHA-256',
-            encrypted: const Value(false),
+            encrypted: Value(password != null),
             notes: Value(label?.trim()),
             valid: const Value(true),
           ),
@@ -583,13 +626,47 @@ class LocalFileServices implements CsvDataService, LocalBackupService {
       fileName: name,
       createdAt: now,
       sha256: digest,
-      encrypted: false,
+      encrypted: password != null,
     );
   }
 
-  Map<String, Object?>? _readPayload(String contents) {
+  Map<String, Object?>? _readPayload(String contents, {String? password}) {
     try {
       final envelope = jsonDecode(contents);
+      if (envelope is Map &&
+          envelope['encryptedFormat'] == 'hisaab-aes256-cbc-hmac-sha256-v1') {
+        if (password == null || password.length < 8) return null;
+        final saltBase64 = envelope['salt'];
+        final ivBase64 = envelope['iv'];
+        final cipherBase64 = envelope['ciphertext'];
+        final suppliedHmac = envelope['hmacSha256'];
+        final iterations = envelope['iterations'];
+        if (saltBase64 is! String ||
+            ivBase64 is! String ||
+            cipherBase64 is! String ||
+            suppliedHmac is! String ||
+            iterations != 120000) {
+          return null;
+        }
+        final salt = base64Decode(saltBase64);
+        final iv = base64Decode(ivBase64);
+        final ciphertext = base64Decode(cipherBase64);
+        final key = encrypt.Key(_deriveKey(password, salt));
+        final calculated = Hmac(sha256, key.bytes)
+            .convert(utf8.encode('$saltBase64.$ivBase64.$cipherBase64'))
+            .toString();
+        if (calculated != suppliedHmac) return null;
+        final encrypter = encrypt.Encrypter(
+          encrypt.AES(key, mode: encrypt.AESMode.cbc, padding: 'PKCS7'),
+        );
+        final decrypted = encrypter.decryptBytes(
+          encrypt.Encrypted(ciphertext),
+          iv: encrypt.IV(iv),
+        );
+        final payload = jsonDecode(utf8.decode(decrypted));
+        if (payload is! Map<String, dynamic>) return null;
+        return _validatePayload(Map<String, Object?>.from(payload));
+      }
       if (envelope is! Map<String, dynamic> ||
           envelope['payload'] is! Map<String, dynamic> ||
           envelope['sha256'] is! String ||
@@ -603,6 +680,18 @@ class LocalFileServices implements CsvDataService, LocalBackupService {
           .convert(utf8.encode(jsonEncode(payload)))
           .toString();
       if (expected != envelope['sha256']) return null;
+      return _validatePayload(payload);
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  Map<String, Object?>? _validatePayload(Map<String, Object?> payload) {
+    try {
       if (payload['formatVersion'] != _formatVersion ||
           payload['schemaVersion'] != database.schemaVersion ||
           payload['tables'] is! Map<String, dynamic>) {
@@ -630,15 +719,31 @@ class LocalFileServices implements CsvDataService, LocalBackupService {
     }
   }
 
+  bool contentsAreEncrypted(String contents) {
+    try {
+      final envelope = jsonDecode(contents);
+      return envelope is Map &&
+          envelope['encryptedFormat'] == 'hisaab-aes256-cbc-hmac-sha256-v1';
+    } on FormatException {
+      return false;
+    }
+  }
+
   @override
-  Future<BackupValidation> validateBackup(String backupContents) async {
-    final payload = _readPayload(backupContents);
+  Future<BackupValidation> validateBackup(
+    String backupContents, {
+    String? password,
+  }) async {
+    final payload = _readPayload(backupContents, password: password);
     if (payload == null) {
-      return const BackupValidation(
+      final isEncrypted = contentsAreEncrypted(backupContents);
+      return BackupValidation(
         valid: false,
         schemaVersion: null,
         tableRowCounts: <String, int>{},
-        error: 'Backup is invalid, corrupt, or incompatible.',
+        error: isEncrypted
+            ? 'Encrypted backup password is incorrect or the file is corrupt.'
+            : 'Backup is invalid, corrupt, or incompatible.',
       );
     }
     final tables = payload['tables'] as Map<String, dynamic>;
@@ -655,13 +760,14 @@ class LocalFileServices implements CsvDataService, LocalBackupService {
   Future<void> restoreBackup(
     String backupContents, {
     required bool confirmed,
+    String? password,
   }) async {
     if (!confirmed) {
       throw const ValidationException(
         'Restore requires explicit user confirmation.',
       );
     }
-    final payload = _readPayload(backupContents);
+    final payload = _readPayload(backupContents, password: password);
     if (payload == null) {
       throw const InvalidBackupException(
         'Backup is invalid, corrupt, or incompatible.',

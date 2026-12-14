@@ -39,6 +39,9 @@ android/local.properties
 key.properties
 *.keystore
 *.jks
+*.pem
+*.p12
+*.pfx
 /coverage/
 
 # Symbolication related
