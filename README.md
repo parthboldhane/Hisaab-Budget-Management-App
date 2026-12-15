@@ -1,6 +1,6 @@
 # HISAAB
 
-[HISAAB APK Download (ARM64 Debug Preview)](https://github.com/parthboldhane/Hisaab-Budget-Management-App/releases/download/v1.0.0-preview.1/hisaab-debug-arm64.apk)
+[HISAAB APK Download (ARM64 Debug Preview)](https://github.com/parthboldhane/Hisaab-Budget-Management-App/releases/download/v1.0.1-preview.1/hisaab-debug-arm64.apk)
 
 > **Testing build only:** this is a debug APK, not a production or Play Store release. Sign in to GitHub with an account that has collaborator access; private repositories return 404 to signed-out users.
 
