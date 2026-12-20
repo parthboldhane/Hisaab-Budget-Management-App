@@ -156,7 +156,8 @@ jobs:
             printf '::error::Unexpected APK package/version: %s\n' "$package_line"
             exit 1
           fi
-          if printf '%s\n' "$badging" | grep -Eq "testOnly='true'"; then
+          manifest_tree="$("$aapt" dump xmltree "$apk" AndroidManifest.xml)"
+          if printf '%s\n' "$manifest_tree" | grep -Eiq 'A: android:testOnly\(0x[[:xdigit:]]+\)=(true|0xffffffff)([[:space:]]|$)'; then
             echo "::error::APK is marked testOnly=true."
             exit 1
           fi
