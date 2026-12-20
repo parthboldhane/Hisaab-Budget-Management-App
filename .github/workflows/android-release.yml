@@ -1,0 +1,183 @@
+name: Android Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Check Flutter and Android toolchain
+        run: flutter doctor -v
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Prepare release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          missing=()
+          [[ -n "$ANDROID_KEYSTORE_BASE64" ]] || missing+=("ANDROID_KEYSTORE_BASE64")
+          [[ -n "$ANDROID_KEYSTORE_PASSWORD" ]] || missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [[ -n "$ANDROID_KEY_ALIAS" ]] || missing+=("ANDROID_KEY_ALIAS")
+          [[ -n "$ANDROID_KEY_PASSWORD" ]] || missing+=("ANDROID_KEY_PASSWORD")
+          if ((${#missing[@]})); then
+            printf '::error::Configure these GitHub Actions secrets before building: %s\n' "${missing[*]}"
+            exit 1
+          fi
+
+          umask 077
+          keystore_path="$RUNNER_TEMP/hisaab-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+          test -s "$keystore_path"
+
+          python3 - <<'PY'
+          import os
+
+          def escape(value):
+              escaped = []
+              for index, character in enumerate(value):
+                  codepoint = ord(character)
+                  if character == "\\":
+                      escaped.append("\\\\")
+                  elif character == "\t":
+                      escaped.append("\\t")
+                  elif character == "\n":
+                      escaped.append("\\n")
+                  elif character == "\r":
+                      escaped.append("\\r")
+                  elif character == "\f":
+                      escaped.append("\\f")
+                  elif character in "=:#!":
+                      escaped.append("\\" + character)
+                  elif character == " " and index == 0:
+                      escaped.append("\\ ")
+                  elif codepoint < 0x20 or codepoint > 0x7e:
+                      if codepoint > 0xffff:
+                          codepoint -= 0x10000
+                          high = 0xd800 + (codepoint >> 10)
+                          low = 0xdc00 + (codepoint & 0x3ff)
+                          escaped.append("\\u{:04x}\\u{:04x}".format(high, low))
+                      else:
+                          escaped.append("\\u{:04x}".format(codepoint))
+                  else:
+                      escaped.append(character)
+              return "".join(escaped)
+
+          properties = {
+              "storeFile": os.path.join(os.environ["RUNNER_TEMP"], "hisaab-release.jks"),
+              "storePassword": os.environ["ANDROID_KEYSTORE_PASSWORD"],
+              "keyAlias": os.environ["ANDROID_KEY_ALIAS"],
+              "keyPassword": os.environ["ANDROID_KEY_PASSWORD"],
+          }
+          with open("android/key.properties", "w", encoding="ascii") as output:
+              for key, value in properties.items():
+                  output.write("{}={}\n".format(key, escape(value)))
+          PY
+          chmod 600 android/key.properties
+
+      - name: Build universal release APK
+        run: flutter build apk --release
+
+      - name: Verify release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$apk"
+
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk_root" ]]; then
+            echo "::error::Android SDK root is not configured."
+            exit 1
+          fi
+          build_tools="$(find "$sdk_root/build-tools" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -n 1)"
+          aapt="$sdk_root/build-tools/$build_tools/aapt"
+          apksigner="$sdk_root/build-tools/$build_tools/apksigner"
+          test -x "$aapt"
+          test -x "$apksigner"
+
+          "$apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apksigner-output.txt" 2>&1
+          grep -q '^Verifies$' "$RUNNER_TEMP/apksigner-output.txt"
+          if grep -qi 'Android Debug' "$RUNNER_TEMP/apksigner-output.txt"; then
+            echo "::error::APK is signed with the Android debug certificate."
+            exit 1
+          fi
+
+          badging="$("$aapt" dump badging "$apk")"
+          pub_version="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1)"
+          if [[ "$pub_version" != *+* ]]; then
+            echo "::error::pubspec.yaml version must include a build number."
+            exit 1
+          fi
+          version_name="${pub_version%%+*}"
+          version_code="${pub_version##*+}"
+          package_line="$(printf '%s\n' "$badging" | grep -m 1 '^package:')"
+          expected_package="name='com.hisaab.hisaab' versionCode='$version_code' versionName='$version_name'"
+          if [[ "$package_line" != *"$expected_package"* ]]; then
+            printf '::error::Unexpected APK package/version: %s\n' "$package_line"
+            exit 1
+          fi
+          if printf '%s\n' "$badging" | grep -Eq "testOnly='true'"; then
+            echo "::error::APK is marked testOnly=true."
+            exit 1
+          fi
+
+          abi_line="$(printf '%s\n' "$badging" | grep -m 1 '^native-code:' || true)"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            if [[ "$abi_line" != *"'$abi'"* ]]; then
+              printf '::error::Expected universal APK ABI is missing: %s\n' "$abi"
+              exit 1
+            fi
+          done
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hisaab-Android-Release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Remove temporary signing files
+        if: always()
+        run: |
+          rm -f -- "$RUNNER_TEMP/hisaab-release.jks" android/key.properties
