@@ -1,8 +1,12 @@
 # HISAAB
 
-[HISAAB APK Download (ARM64 Debug Preview)](https://github.com/parthboldhane/Hisaab-Budget-Management-App/releases/download/v1.0.0-preview.1/hisaab-debug-arm64.apk)
+## Download and install the Android test APK
 
-> **Testing build only:** this is a debug APK, not a production or Play Store release. Sign in to GitHub with an account that has collaborator access; private repositories return 404 to signed-out users.
+1. [Download the HISAAB APK](https://github.com/parthboldhane/Hisaab-Budget-Management-App/releases/download/v1.0.0-preview.2/hisaab-v1.0.0-preview.2.apk) to your Android device.
+2. Open the downloaded APK and tap **Install**. If Android blocks it, allow your browser or file manager to install unknown apps in Settings, then try again.
+3. Open HISAAB after installation.
+
+> **Testing preview only:** this build is for testing, not a production or Play Store release. It has not been verified on every Android device.
 
 HISAAB is an Android-first, offline-first, local-only personal finance application. All core product behavior must work without internet access, without a backend, and without account registration or cloud sync.
 
