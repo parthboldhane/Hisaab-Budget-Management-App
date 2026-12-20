@@ -80,9 +80,10 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
           runSpacing: HisaabSpacing.sm,
           children: <Widget>[
             OutlinedButton.icon(
+              key: const Key('add-category-budget'),
               onPressed: _createFixedBudget,
               icon: const Icon(Icons.add_rounded),
-              label: const Text('Category budget'),
+              label: const Text('Add category budget'),
             ),
             OutlinedButton.icon(
               onPressed: _setupAllocation,

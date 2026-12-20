@@ -46,6 +46,7 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
   ExpenseBehavior? _expenseBehavior;
   AllocationGroup? _allocationGroup;
   String? _allocationGroupName;
+  String _currencyCode = 'INR';
   String? _error;
   bool _saving = false;
 
@@ -55,6 +56,7 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
     final tx = widget.existingTransaction;
     final candidate = widget.candidate?.input;
     _kind = tx?.kind ?? candidate?.kind ?? widget.initialKind;
+    _currencyCode = tx?.currencyCode ?? candidate?.currencyCode ?? 'INR';
     _status = tx?.status ?? candidate?.status ?? TransactionStatus.successful;
     final storedUtc = tx?.occurredAtUtc ?? candidate?.occurredAtUtc;
     final storedOffset =
@@ -104,8 +106,17 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
   bool get _isEditing => widget.existingTransaction != null;
   bool get _isCandidate => widget.candidate != null;
 
+  AccountBalance? _findAccount(String? id, List<AccountBalance>? accounts) {
+    if (id == null || accounts == null) return null;
+    for (final account in accounts) {
+      if (account.accountId == id) return account;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final accounts = ref.watch(accountsProvider);
     final categories = _kind == LedgerKind.transfer
         ? const AsyncValue<List<CategoryRecord>>.data(<CategoryRecord>[])
         : ref.watch(categoriesProvider((_kind, false)));
@@ -171,20 +182,23 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                 TextFormField(
                   key: const Key('transaction-amount-field'),
                   controller: _amountController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Amount',
-                    prefixText: '₹ ',
+                    prefixText: _currencyCode == 'INR'
+                        ? '₹ '
+                        : '$_currencyCode ',
                     helperText:
-                        'Enter rupees; paise are saved as whole integers.',
+                        'Enter the amount in the selected account currency.',
                     border: OutlineInputBorder(),
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+                  autofocus: !_isEditing && !_isCandidate,
                   validator: (value) =>
                       parseAmountMinor(value ?? '') == null ||
                           parseAmountMinor(value ?? '')! <= 0
-                      ? 'Enter an amount greater than ₹0.00.'
+                      ? 'Enter an amount greater than zero.'
                       : null,
                 ),
                 const SizedBox(height: HisaabSpacing.md),
@@ -192,7 +206,15 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                   _AccountPicker(
                     label: 'From account',
                     selectedId: _sourceAccountId,
-                    onChanged: (id) => setState(() => _sourceAccountId = id),
+                    onChanged: (id) {
+                      final account = _findAccount(id, accounts.asData?.value);
+                      setState(() {
+                        _sourceAccountId = id;
+                        if (!_isEditing && !_isCandidate && account != null) {
+                          _currencyCode = account.currencyCode;
+                        }
+                      });
+                    },
                   ),
                   const SizedBox(height: HisaabSpacing.md),
                   _AccountPicker(
@@ -214,7 +236,15 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                   _AccountPicker(
                     label: 'Account',
                     selectedId: _accountId,
-                    onChanged: (id) => setState(() => _accountId = id),
+                    onChanged: (id) {
+                      final account = _findAccount(id, accounts.asData?.value);
+                      setState(() {
+                        _accountId = id;
+                        if (!_isEditing && !_isCandidate && account != null) {
+                          _currencyCode = account.currencyCode;
+                        }
+                      });
+                    },
                   ),
                 ],
                 const SizedBox(height: HisaabSpacing.md),
@@ -455,7 +485,9 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
   TransactionInput? _buildInput() {
     final amount = parseAmountMinor(_amountController.text);
     if (amount == null || amount <= 0) {
-      setState(() => _error = 'Enter a positive amount in rupees.');
+      setState(
+        () => _error = 'Enter a positive amount in the selected currency.',
+      );
       return null;
     }
     if (_kind == LedgerKind.transfer) {
@@ -471,6 +503,52 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
       setState(() => _error = 'Select an account before saving.');
       return null;
     }
+    final accounts = ref.read(accountsProvider).asData?.value;
+    if (accounts == null) {
+      setState(() => _error = 'Accounts are still loading. Please try again.');
+      return null;
+    }
+    String? currencyFor(String? accountId) {
+      for (final account in accounts) {
+        if (account.accountId == accountId) return account.currencyCode;
+      }
+      return null;
+    }
+
+    if (_kind == LedgerKind.transfer) {
+      final sourceCurrency = currencyFor(_sourceAccountId);
+      final destinationCurrency = currencyFor(_destinationAccountId);
+      if (sourceCurrency == null || destinationCurrency == null) {
+        setState(() => _error = 'Select two available accounts.');
+        return null;
+      }
+      if (sourceCurrency != destinationCurrency) {
+        setState(
+          () => _error =
+              'Transfers between different currencies are not supported.',
+        );
+        return null;
+      }
+      if (sourceCurrency != _currencyCode) {
+        setState(() => _currencyCode = sourceCurrency);
+      }
+    } else {
+      final accountCurrency = currencyFor(_accountId);
+      final recordCurrency =
+          widget.candidate?.input.currencyCode ??
+          widget.existingTransaction?.currencyCode;
+      if (accountCurrency == null) {
+        setState(() => _error = 'Select an available account.');
+        return null;
+      }
+      if (recordCurrency != null && accountCurrency != recordCurrency) {
+        setState(() => _error = 'Choose an account that uses $recordCurrency.');
+        return null;
+      }
+      if (accountCurrency != _currencyCode) {
+        setState(() => _currencyCode = accountCurrency);
+      }
+    }
     final localOffset = _occurredAt.timeZoneOffset.inMinutes;
     final candidateInput = widget.candidate?.input;
     final existing = widget.existingTransaction;
@@ -482,7 +560,7 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
       currencyCode:
           candidateInput?.currencyCode ??
           widget.existingTransaction?.currencyCode ??
-          'INR',
+          _currencyCode,
       occurredAtUtc: preserveStoredDate
           ? existing?.occurredAtUtc ?? candidateInput!.occurredAtUtc
           : _occurredAt.toUtc(),
@@ -674,15 +752,15 @@ class _AccountPicker extends ConsumerWidget {
   }
 
   Future<void> _createFirstAccount(BuildContext context, WidgetRef ref) async {
-    final controller = TextEditingController();
+    var accountName = '';
     final name = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Create your first account'),
         content: TextField(
-          controller: controller,
           autofocus: true,
           decoration: const InputDecoration(labelText: 'Account name'),
+          onChanged: (value) => accountName = value,
         ),
         actions: <Widget>[
           TextButton(
@@ -690,18 +768,20 @@ class _AccountPicker extends ConsumerWidget {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            onPressed: () => Navigator.pop(dialogContext, accountName),
             child: const Text('Create'),
           ),
         ],
       ),
     );
-    controller.dispose();
     if (name == null || name.trim().isEmpty || !context.mounted) return;
     try {
       final services = await ref.read(hisaabServicesProvider.future);
+      final currencyCode =
+          await services.settings.getSetting<String>('default_currency') ??
+          'INR';
       await services.accounts.createAccount(
-        AccountInput(name: name, kind: 'cash', currencyCode: 'INR'),
+        AccountInput(name: name, kind: 'cash', currencyCode: currencyCode),
       );
       ref.read(financeRevisionProvider.notifier).refresh();
     } on BackendException catch (error) {

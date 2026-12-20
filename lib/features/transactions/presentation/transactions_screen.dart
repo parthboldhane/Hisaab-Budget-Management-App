@@ -278,7 +278,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               side: BorderSide(
                 color: Theme.of(context).colorScheme.outlineVariant,
               ),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(HisaabSpacing.radius),
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(
