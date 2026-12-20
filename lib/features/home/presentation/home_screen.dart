@@ -26,6 +26,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final snapshot = ref.watch(homeSnapshotProvider(monthPeriodKey(_month)));
+    final settings = ref.watch(localSettingsProvider);
     return ListView(
       padding: const EdgeInsets.all(HisaabSpacing.page),
       children: <Widget>[
@@ -74,13 +75,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onRetry: () =>
                 ref.invalidate(homeSnapshotProvider(monthPeriodKey(_month))),
           ),
-          data: (data) => _homeContent(context, data),
+          data: (data) => _homeContent(
+            context,
+            data,
+            hideBalances: settings.asData?.value['hide_balances'] == true,
+          ),
         ),
       ],
     );
   }
 
-  Widget _homeContent(BuildContext context, HomeSnapshot data) {
+  Widget _homeContent(
+    BuildContext context,
+    HomeSnapshot data, {
+    required bool hideBalances,
+  }) {
     final currency = data.dashboard.currencyCode;
     final available = data.dashboard.accountBalances
         .where((account) => account.currencyCode == currency)
@@ -122,26 +131,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           width: double.infinity,
           padding: const EdgeInsets.all(HisaabSpacing.lg),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            border: Border.all(
-              color: Theme.of(context).colorScheme.outlineVariant,
+            gradient: LinearGradient(
+              colors: <Color>[
+                Theme.of(context).colorScheme.primary,
+                Theme.of(context).colorScheme.secondary,
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(HisaabSpacing.radius),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: Theme.of(context).colorScheme.primary
+                    .withValues(alpha: 0.18),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(
-                'Available balance',
-                style: Theme.of(context).textTheme.bodyMedium,
+              Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.account_balance_wallet_outlined,
+                    color: Theme.of(context).colorScheme.onPrimary,
+                  ),
+                  const SizedBox(width: HisaabSpacing.sm),
+                  Text(
+                    'Available balance',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onPrimary,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: HisaabSpacing.xs),
               Text(
                 accountless
                     ? 'Set up an account'
-                    : formatMoneyMinor(available, currencyCode: currency),
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontSize: 32,
+                    : _money(available, currency, hideBalances),
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                  fontSize: 34,
+                  color: Theme.of(context).colorScheme.onPrimary,
                   fontFeatures: const <FontFeature>[
                     FontFeature.tabularFigures(),
                   ],
@@ -151,12 +184,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 const SizedBox(height: HisaabSpacing.sm),
                 Text(
                   'Create a local account to calculate your available balance.',
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onPrimary,
+                  ),
                 ),
                 TextButton.icon(
                   onPressed: () => context.go('/profile'),
                   icon: const Icon(Icons.add_rounded),
                   label: const Text('Set up account'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                  ),
                 ),
               ],
             ],
@@ -168,6 +206,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           expense: data.dashboard.expenseMinor,
           net: data.dashboard.netMinor,
           currencyCode: currency,
+          hideBalances: hideBalances,
         ),
         const SizedBox(height: HisaabSpacing.md),
         Wrap(
@@ -184,10 +223,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: const Icon(Icons.add_rounded),
               label: const Text('Add income'),
             ),
-            OutlinedButton.icon(
-              onPressed: () => context.push('/transactions/new?kind=transfer'),
-              icon: const Icon(Icons.swap_horiz_rounded),
-              label: const Text('Transfer'),
+            FilledButton.icon(
+              key: const Key('home-add-budget'),
+              onPressed: () => context.go('/budgets'),
+              icon: const Icon(Icons.account_balance_wallet_outlined),
+              label: const Text('Add budget'),
             ),
           ],
         ),
@@ -206,20 +246,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    'Today ${formatMoneyMinor(data.todayExpenseMinor, currencyCode: currency)}'
-                    '  ·  Daily pace ${formatMoneyMinor(dailyPace, currencyCode: currency)}',
+                    'Today ${_money(data.todayExpenseMinor, currency, hideBalances)}'
+                    '  ·  Daily pace ${_money(dailyPace, currency, hideBalances)}',
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: HisaabSpacing.sm),
-                  if (data.budgets.isEmpty)
-                    const Text('No active budgets for this month.')
-                  else ...<Widget>[
+                  if (data.budgets.isEmpty) ...<Widget>[
+                    const Text('No active budgets for this month.'),
+                    const SizedBox(height: HisaabSpacing.sm),
+                    FilledButton.icon(
+                      key: const Key('home-set-budget'),
+                      onPressed: () => context.go('/budgets'),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Set your monthly budget'),
+                    ),
+                  ] else ...<Widget>[
                     Text(
-                      'Fixed category limits total ${formatMoneyMinor(totalBudget, currencyCode: currency)}',
+                      'Fixed category limits total ${_money(totalBudget, currency, hideBalances)}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     for (final item in data.budgets)
-                      _BudgetProgressRow(snapshot: item),
+                      _BudgetProgressRow(
+                        snapshot: item,
+                        hideBalances: hideBalances,
+                      ),
                   ],
                 ],
               ),
@@ -247,9 +297,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   title: Text(account.name),
                   subtitle: Text(account.currencyCode),
                   trailing: Text(
-                    formatMoneyMinor(
+                    _money(
                       account.balanceMinor,
-                      currencyCode: account.currencyCode,
+                      account.currencyCode,
+                      hideBalances,
                     ),
                   ),
                 ),
@@ -269,7 +320,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: Text('No active savings goals.'),
               )
             else
-              _GoalProgressRow(goal: data.savingsGoals.first),
+              _GoalProgressRow(
+                goal: data.savingsGoals.first,
+                hideBalances: hideBalances,
+              ),
           ],
         ),
         const SizedBox(height: HisaabSpacing.md),
@@ -306,9 +360,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     '${_statusLabel(transaction.status)}',
                   ),
                   trailing: Text(
-                    formatMoneyMinor(
+                    _money(
                       transaction.amountMinor,
-                      currencyCode: transaction.currencyCode,
+                      transaction.currencyCode,
+                      hideBalances,
                     ),
                   ),
                   onTap: () => context.push('/transactions/${transaction.id}'),
@@ -338,6 +393,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     LedgerKind.transfer => 'Transfer',
   };
 
+  String _money(int amountMinor, String currencyCode, bool hidden) => hidden
+      ? '••••••'
+      : formatMoneyMinor(amountMinor, currencyCode: currencyCode);
+
   String _sourceLabel(TransactionSource source) => switch (source) {
     TransactionSource.manualEntry => 'Manual',
     TransactionSource.notification => 'Notification',
@@ -360,12 +419,14 @@ class _SummaryRow extends StatelessWidget {
     required this.expense,
     required this.net,
     required this.currencyCode,
+    required this.hideBalances,
   });
 
   final int income;
   final int expense;
   final int net;
   final String currencyCode;
+  final bool hideBalances;
 
   @override
   Widget build(BuildContext context) {
@@ -376,6 +437,7 @@ class _SummaryRow extends StatelessWidget {
             label: 'Income',
             amount: income,
             currencyCode: currencyCode,
+            hideBalances: hideBalances,
           ),
         ),
         const SizedBox(width: HisaabSpacing.sm),
@@ -384,6 +446,7 @@ class _SummaryRow extends StatelessWidget {
             label: 'Expenses',
             amount: expense,
             currencyCode: currencyCode,
+            hideBalances: hideBalances,
           ),
         ),
         const SizedBox(width: HisaabSpacing.sm),
@@ -392,6 +455,7 @@ class _SummaryRow extends StatelessWidget {
             label: 'Net saved',
             amount: net,
             currencyCode: currencyCode,
+            hideBalances: hideBalances,
           ),
         ),
       ],
@@ -404,11 +468,13 @@ class _SummaryValue extends StatelessWidget {
     required this.label,
     required this.amount,
     required this.currencyCode,
+    required this.hideBalances,
   });
 
   final String label;
   final int amount;
   final String currencyCode;
+  final bool hideBalances;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -417,7 +483,7 @@ class _SummaryValue extends StatelessWidget {
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surface,
       border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(HisaabSpacing.radius),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -429,7 +495,9 @@ class _SummaryValue extends StatelessWidget {
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(
-            formatMoneyMinor(amount, currencyCode: currencyCode),
+            hideBalances
+                ? '••••••'
+                : formatMoneyMinor(amount, currencyCode: currencyCode),
             style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
@@ -439,9 +507,13 @@ class _SummaryValue extends StatelessWidget {
 }
 
 class _BudgetProgressRow extends StatelessWidget {
-  const _BudgetProgressRow({required this.snapshot});
+  const _BudgetProgressRow({
+    required this.snapshot,
+    required this.hideBalances,
+  });
 
   final BudgetSnapshot snapshot;
+  final bool hideBalances;
 
   @override
   Widget build(BuildContext context) {
@@ -463,8 +535,10 @@ class _BudgetProgressRow extends StatelessWidget {
             children: <Widget>[
               Expanded(child: Text(snapshot.budget.name ?? label)),
               Text(
-                '${formatMoneyMinor(snapshot.actualMinor, currencyCode: snapshot.budget.currencyCode)} / '
-                '${formatMoneyMinor(snapshot.limitMinor, currencyCode: snapshot.budget.currencyCode)}',
+                hideBalances
+                    ? '•••••• / ••••••'
+                    : '${formatMoneyMinor(snapshot.actualMinor, currencyCode: snapshot.budget.currencyCode)} / '
+                          '${formatMoneyMinor(snapshot.limitMinor, currencyCode: snapshot.budget.currencyCode)}',
               ),
             ],
           ),
@@ -482,9 +556,10 @@ class _BudgetProgressRow extends StatelessWidget {
 }
 
 class _GoalProgressRow extends StatelessWidget {
-  const _GoalProgressRow({required this.goal});
+  const _GoalProgressRow({required this.goal, required this.hideBalances});
 
   final SavingsGoalRecord goal;
+  final bool hideBalances;
 
   @override
   Widget build(BuildContext context) {
@@ -496,8 +571,10 @@ class _GoalProgressRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            '${formatMoneyMinor(goal.contributedMinor, currencyCode: goal.currencyCode)} of '
-            '${formatMoneyMinor(goal.targetMinor, currencyCode: goal.currencyCode)}',
+            hideBalances
+                ? '•••••• of ••••••'
+                : '${formatMoneyMinor(goal.contributedMinor, currencyCode: goal.currencyCode)} of '
+                      '${formatMoneyMinor(goal.targetMinor, currencyCode: goal.currencyCode)}',
           ),
           const SizedBox(height: HisaabSpacing.xs),
           LinearProgressIndicator(

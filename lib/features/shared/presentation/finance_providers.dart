@@ -149,32 +149,42 @@ final homeSnapshotProvider = FutureProvider.family<HomeSnapshot, String>((
     startDate: DateTime(year, month),
     endDate: DateTime(year, month + 1, 0),
   );
-  final dashboard = await services.transactions.getDashboard(period);
-  final budgetRecords = await services.budgets.listBudgets(
+  final dashboardFuture = services.transactions.getDashboard(period);
+  final budgetRecordsFuture = services.budgets.listBudgets(
     periodType: BudgetPeriod.monthly,
     periodKey: periodKey,
   );
-  final budgets = <BudgetSnapshot>[];
-  for (final budget in budgetRecords) {
-    final actual = await services.budgets.getBudgetActualMinor(budget.id);
-    final limit = budget.mode == BudgetMode.fixedAmount
-        ? budget.limitMinor ?? 0
-        : await services.budgets.getBudgetAllocationAmountMinor(budget.id);
-    budgets.add(
-      BudgetSnapshot(budget: budget, actualMinor: actual, limitMinor: limit),
-    );
-  }
-  final savingsGoals = await services.budgets.listSavingsGoals();
+  final savingsGoalsFuture = services.budgets.listSavingsGoals();
   final today = DateTime.now();
-  final todayReport = await services.transactions.getReport(
+  final todayReportFuture = services.transactions.getReport(
     PeriodRange(
       startDate: DateTime(today.year, today.month, today.day),
       endDate: DateTime(today.year, today.month, today.day),
     ),
   );
-  final recentTransactions = await services.transactions.listTransactions(
+  final recentTransactionsFuture = services.transactions.listTransactions(
     TransactionFilter(startDate: period.startDate, endDate: period.endDate),
     page: const PageRequest(limit: 5),
+  );
+  final dashboard = await dashboardFuture;
+  final budgetRecords = await budgetRecordsFuture;
+  final savingsGoals = await savingsGoalsFuture;
+  final todayReport = await todayReportFuture;
+  final recentTransactions = await recentTransactionsFuture;
+  final budgets = await Future.wait(
+    budgetRecords.map((budget) async {
+      final actualFuture = services.budgets.getBudgetActualMinor(budget.id);
+      final limitFuture = budget.mode == BudgetMode.fixedAmount
+          ? Future<int>.value(budget.limitMinor ?? 0)
+          : services.budgets.getBudgetAllocationAmountMinor(budget.id);
+      final actual = await actualFuture;
+      final limit = await limitFuture;
+      return BudgetSnapshot(
+        budget: budget,
+        actualMinor: actual,
+        limitMinor: limit,
+      );
+    }),
   );
   return HomeSnapshot(
     dashboard: dashboard,
@@ -193,20 +203,21 @@ final budgetSnapshotProvider =
         periodType: BudgetPeriod.monthly,
         periodKey: periodKey,
       );
-      final snapshots = <BudgetSnapshot>[];
-      for (final budget in records) {
-        final actual = await services.budgets.getBudgetActualMinor(budget.id);
-        final limit = budget.mode == BudgetMode.fixedAmount
-            ? budget.limitMinor ?? 0
-            : await services.budgets.getBudgetAllocationAmountMinor(budget.id);
-        snapshots.add(
-          BudgetSnapshot(
+      final snapshots = await Future.wait(
+        records.map((budget) async {
+          final actualFuture = services.budgets.getBudgetActualMinor(budget.id);
+          final limitFuture = budget.mode == BudgetMode.fixedAmount
+              ? Future<int>.value(budget.limitMinor ?? 0)
+              : services.budgets.getBudgetAllocationAmountMinor(budget.id);
+          final actual = await actualFuture;
+          final limit = await limitFuture;
+          return BudgetSnapshot(
             budget: budget,
             actualMinor: actual,
             limitMinor: limit,
-          ),
-        );
-      }
+          );
+        }),
+      );
       return BudgetSnapshotList(items: snapshots);
     });
 

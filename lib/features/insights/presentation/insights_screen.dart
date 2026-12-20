@@ -152,25 +152,30 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
         SurfaceGroup(
           title: 'Spending trend',
           children: <Widget>[
-            Semantics(
-              label: _trendSummary(report),
-              child: Column(
-                children: <Widget>[
-                  for (final day in report.dailyTrend)
-                    _MetricBar(
-                      label: day.localDateKey,
-                      amount: day.amountMinor,
-                      maxAmount: report.dailyTrend.fold<int>(
-                        0,
-                        (maxValue, item) => item.amountMinor > maxValue
-                            ? item.amountMinor
-                            : maxValue,
-                      ),
-                      currencyCode: report.currencyCode,
-                    ),
-                ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Semantics(
+                label: _trendSummary(report),
+                child: _TrendChart(dailyTrend: report.dailyTrend),
               ),
             ),
+            if (report.dailyTrend.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    Text(
+                      report.dailyTrend.first.localDateKey,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    Text(
+                      report.dailyTrend.last.localDateKey,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.all(HisaabSpacing.md),
               child: Text(_trendSummary(report)),
@@ -280,10 +285,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   }
 
   PeriodRange _previousRange(PeriodRange current) {
-    final days = current.endDate.difference(current.startDate).inDays + 1;
-    final end = current.startDate.subtract(const Duration(days: 1));
-    final start = end.subtract(Duration(days: days - 1));
-    return PeriodRange(startDate: start, endDate: end);
+    return previousPeriodRange(current, _period);
   }
 
   DateTime _shift(DateTime date, int direction) => switch (_period) {
@@ -339,6 +341,28 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
   }
 }
 
+PeriodRange previousPeriodRange(PeriodRange current, ReportPeriod period) {
+  final start = current.startDate;
+  return switch (period) {
+    ReportPeriod.daily => PeriodRange(
+      startDate: start.subtract(const Duration(days: 1)),
+      endDate: start.subtract(const Duration(days: 1)),
+    ),
+    ReportPeriod.weekly => PeriodRange(
+      startDate: start.subtract(const Duration(days: 7)),
+      endDate: current.endDate.subtract(const Duration(days: 7)),
+    ),
+    ReportPeriod.monthly => PeriodRange(
+      startDate: DateTime(start.year, start.month - 1),
+      endDate: DateTime(start.year, start.month, 0),
+    ),
+    ReportPeriod.yearly => PeriodRange(
+      startDate: DateTime(start.year - 1),
+      endDate: DateTime(start.year - 1, 12, 31),
+    ),
+  };
+}
+
 class _ReportSummary extends StatelessWidget {
   const _ReportSummary({required this.report, required this.previous});
 
@@ -350,7 +374,7 @@ class _ReportSummary extends StatelessWidget {
     padding: const EdgeInsets.all(HisaabSpacing.lg),
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(HisaabSpacing.radius),
       border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: Column(
@@ -418,6 +442,133 @@ class _MetricBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TrendChart extends StatelessWidget {
+  const _TrendChart({required this.dailyTrend});
+
+  final List<DailyTotal> dailyTrend;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 156,
+      width: double.infinity,
+      child: CustomPaint(
+        painter: _TrendChartPainter(
+          values: dailyTrend.map((day) => day.amountMinor).toList(),
+          lineColor: colors.primary,
+          pointColor: colors.secondary,
+          gridColor: colors.outlineVariant,
+        ),
+      ),
+    );
+  }
+}
+
+class _TrendChartPainter extends CustomPainter {
+  const _TrendChartPainter({
+    required this.values,
+    required this.lineColor,
+    required this.pointColor,
+    required this.gridColor,
+  });
+
+  final List<int> values;
+  final Color lineColor;
+  final Color pointColor;
+  final Color gridColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty || size.width <= 0 || size.height <= 0) return;
+    final plot = Rect.fromLTRB(4, 6, size.width - 4, size.height - 8);
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+    for (var index = 0; index < 4; index++) {
+      final y = plot.top + plot.height * index / 3;
+      canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), gridPaint);
+    }
+
+    final maxValue = values.reduce(
+      (current, value) => value > current ? value : current,
+    );
+    final scale = maxValue <= 0 ? 1 : maxValue;
+    final points = <Offset>[
+      for (var index = 0; index < values.length; index++)
+        Offset(
+          values.length == 1
+              ? plot.center.dx
+              : plot.left + plot.width * index / (values.length - 1),
+          plot.bottom - plot.height * values[index] / scale,
+        ),
+    ];
+    if (points.length == 1) {
+      final barHeight = (plot.height * values.single / scale).clamp(
+        4.0,
+        plot.height,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            points.single.dx - 5,
+            plot.bottom - barHeight,
+            10,
+            barHeight,
+          ),
+          const Radius.circular(5),
+        ),
+        Paint()..color = lineColor,
+      );
+      return;
+    }
+
+    final line = Path()..moveTo(points.first.dx, points.first.dy);
+    for (final point in points.skip(1)) {
+      line.lineTo(point.dx, point.dy);
+    }
+    final area = Path()
+      ..moveTo(points.first.dx, plot.bottom)
+      ..lineTo(points.first.dx, points.first.dy);
+    for (final point in points.skip(1)) {
+      area.lineTo(point.dx, point.dy);
+    }
+    area
+      ..lineTo(points.last.dx, plot.bottom)
+      ..close();
+    canvas.drawPath(
+      area,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            lineColor.withValues(alpha: 0.22),
+            lineColor.withValues(alpha: 0.01),
+          ],
+        ).createShader(plot),
+    );
+    canvas.drawPath(
+      line,
+      Paint()
+        ..color = lineColor
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke,
+    );
+    final peakIndex = values.indexOf(maxValue);
+    canvas.drawCircle(points[peakIndex], 4, Paint()..color = pointColor);
+  }
+
+  @override
+  bool shouldRepaint(_TrendChartPainter oldDelegate) =>
+      oldDelegate.values != values ||
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.pointColor != pointColor ||
+      oldDelegate.gridColor != gridColor;
 }
 
 class _ComparisonRow extends StatelessWidget {
