@@ -1,7 +1,47 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val signingPropertiesFile = rootProject.file("key.properties")
+val signingProperties = Properties()
+if (signingPropertiesFile.isFile) {
+    FileInputStream(signingPropertiesFile).use { signingProperties.load(it) }
+}
+
+val requiredSigningProperties = listOf(
+    "storePassword",
+    "keyPassword",
+    "keyAlias",
+    "storeFile",
+)
+val missingSigningProperties = requiredSigningProperties.filter {
+    signingProperties.getProperty(it).isNullOrBlank()
+}
+val releaseTaskRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
+}
+
+if (releaseTaskRequested) {
+    if (missingSigningProperties.isNotEmpty()) {
+        throw org.gradle.api.GradleException(
+            "Release signing is not configured. Add ${missingSigningProperties.joinToString()} " +
+                "to android/key.properties.",
+        )
+    }
+    val releaseKeystore = rootProject.file(
+        signingProperties.getProperty("storeFile").trim(),
+    )
+    if (!releaseKeystore.isFile) {
+        throw org.gradle.api.GradleException(
+            "Release keystore not found at ${releaseKeystore.path}. Check storeFile in " +
+                "android/key.properties.",
+        )
+    }
 }
 
 android {
@@ -30,11 +70,22 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            if (missingSigningProperties.isEmpty()) {
+                storeFile = rootProject.file(
+                    signingProperties.getProperty("storeFile").trim(),
+                )
+                storePassword = signingProperties.getProperty("storePassword").trim()
+                keyAlias = signingProperties.getProperty("keyAlias").trim()
+                keyPassword = signingProperties.getProperty("keyPassword").trim()
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Debug signing is intentional for local preview builds only.
-            // Production signing must be supplied through key.properties.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
