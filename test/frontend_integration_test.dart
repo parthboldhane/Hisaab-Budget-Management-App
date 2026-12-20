@@ -67,6 +67,56 @@ void main() {
     );
   });
 
+  testWidgets(
+    'default currency persists and is used by new accounts and transactions',
+    (tester) async {
+      final fixture = await _pumpApp(tester, seedAccounts: false);
+      await _selectDestination(tester, 'Profile');
+      final currencySelector = find.byKey(
+        const Key('default-currency-selector'),
+      );
+      await _scrollUntilFound(tester, currencySelector);
+      await tester.ensureVisible(currencySelector);
+      await tester.tap(currencySelector);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('USD').last);
+      await tester.pumpAndSettle();
+      expect(
+        await fixture.repository.getSetting<String>('default_currency'),
+        'USD',
+      );
+
+      await _selectDestination(tester, 'Home');
+      await _openQuickAdd(tester, 'expense');
+      final createAccount = find.text('Create an account to continue');
+      await tester.ensureVisible(createAccount);
+      await tester.tap(createAccount);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'USD wallet');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      final account = (await fixture.repository.listAccounts()).single;
+      expect(account.currencyCode, 'USD');
+      await _selectAccount(
+        tester,
+        'account-picker-Account',
+        'USD wallet · USD',
+      );
+      await tester.enterText(
+        find.byKey(const Key('transaction-amount-field')),
+        '12.34',
+      );
+      await _saveForm(tester);
+
+      final transactions = await fixture.repository.listTransactions(
+        const TransactionFilter(),
+      );
+      expect(transactions.single.currencyCode, 'USD');
+      expect(transactions.single.amountMinor, 1234);
+    },
+  );
+
   testWidgets('transaction form shows validation for same-account transfer', (
     tester,
   ) async {
@@ -276,7 +326,7 @@ void main() {
     final fixture = await _pumpApp(tester, seedAccounts: true);
     await _selectDestination(tester, 'Budgets');
 
-    await tester.tap(find.text('Category budget'));
+    await tester.tap(find.text('Add category budget'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('budget-category-picker')));
     await tester.pumpAndSettle();
@@ -454,6 +504,55 @@ void main() {
     expect(find.byKey(const Key('quick-add-expense')), findsOneWidget);
   });
 
+  testWidgets('notification access refreshes when Android settings resumes', (
+    tester,
+  ) async {
+    final database = AppDatabase.forTesting();
+    var permissionChecks = 0;
+    final container = ProviderContainer(
+      overrides: [
+        localDatabaseProvider.overrideWith((ref) async => database),
+        notificationPermissionProvider.overrideWith((ref) async {
+          permissionChecks++;
+          return permissionChecks == 1
+              ? TrackingPermissionState.denied
+              : TrackingPermissionState.granted;
+        }),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await database.close();
+    });
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const HisaabApp()),
+    );
+    await tester.pumpAndSettle();
+    await _selectDestination(tester, 'Profile');
+    expect(permissionChecks, 1);
+    final openSettings = find.text('Open Android notification settings');
+    await _scrollUntilFound(tester, openSettings);
+    await tester.ensureVisible(openSettings);
+    await tester.pumpAndSettle();
+    expect(openSettings, findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(permissionChecks, 2);
+    final sourceApps = find.byKey(const Key('notification-source-apps'));
+    await _scrollUntilFound(tester, sourceApps);
+    await tester.ensureVisible(sourceApps);
+    await tester.pumpAndSettle();
+    expect(sourceApps, findsOneWidget);
+    expect(
+      find.text('Android access granted. Tracking is opt-in and local.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('empty and error states are shown without fabricated records', (
     tester,
   ) async {
@@ -481,7 +580,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('Your overview could not be loaded.'),
+      find.textContaining('Your local settings could not be loaded.'),
       findsOneWidget,
     );
   });
@@ -506,11 +605,11 @@ void main() {
     for (var frame = 0; frame < 5; frame++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.bySemanticsLabel('Loading your overview'), findsOneWidget);
+    expect(find.text('Opening your local ledger...'), findsOneWidget);
 
     databaseReady.complete(database);
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Loading your overview'), findsNothing);
+    expect(find.text('Opening your local ledger...'), findsNothing);
   });
 
   testWidgets('candidate can be explicitly linked as a duplicate', (
@@ -637,6 +736,7 @@ void main() {
       final restoreAction = find.text('Restore local backup');
       await _scrollUntilFound(tester, restoreAction);
       await tester.ensureVisible(restoreAction);
+      await tester.pumpAndSettle();
       await tester.tap(restoreAction);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Replace local data'));
