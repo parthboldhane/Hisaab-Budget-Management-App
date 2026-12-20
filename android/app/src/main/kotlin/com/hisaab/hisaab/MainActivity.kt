@@ -38,9 +38,26 @@ class MainActivity : FlutterActivity() {
                         if (enabled == null) {
                             result.error("invalid_argument", "enabled is required.", null)
                         } else {
-                            preferences().edit().putBoolean("tracking_enabled", enabled).apply()
-                            if (!enabled) clearPendingCandidates()
-                            result.success(null)
+                            val saved = preferences().edit()
+                                .putBoolean("tracking_enabled", enabled)
+                                .commit()
+                            if (!saved) {
+                                result.error(
+                                    "preference_write_failed",
+                                    "Could not save notification tracking preference.",
+                                    null
+                                )
+                            } else {
+                                if (!enabled && !clearPendingCandidates()) {
+                                    result.error(
+                                        "preference_write_failed",
+                                        "Tracking was disabled, but pending notifications could not be cleared.",
+                                        null
+                                    )
+                                } else {
+                                    result.success(null)
+                                }
+                            }
                         }
                     }
                     "listSourceApps" -> result.success(listSourceApps())
@@ -53,10 +70,18 @@ class MainActivity : FlutterActivity() {
                         if (packageNames == null) {
                             result.error("invalid_argument", "packageNames is required.", null)
                         } else {
-                            preferences().edit()
+                            val saved = preferences().edit()
                                 .putStringSet("allowed_source_packages", packageNames.toSet())
-                                .apply()
-                            result.success(null)
+                                .commit()
+                            if (!saved) {
+                                result.error(
+                                    "preference_write_failed",
+                                    "Could not save notification source app selection.",
+                                    null
+                                )
+                            } else {
+                                result.success(null)
+                            }
                         }
                     }
                     "drainPendingCandidates" -> {
@@ -83,9 +108,17 @@ class MainActivity : FlutterActivity() {
                                         remaining.put(item)
                                     }
                                 }
-                                preferences().edit()
+                                val saved = preferences().edit()
                                     .putString("pending_candidates", remaining.toString())
-                                    .apply()
+                                    .commit()
+                                if (!saved) {
+                                    result.error(
+                                        "preference_write_failed",
+                                        "Could not save acknowledged notification candidates.",
+                                        null
+                                    )
+                                    return@setMethodCallHandler
+                                }
                             }
                             result.success(null)
                         }
@@ -99,11 +132,21 @@ class MainActivity : FlutterActivity() {
                     }
                     "openSettings" -> {
                         try {
-                            preferences().edit().putBoolean("access_requested", true).apply()
                             startActivity(
                                 Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                             )
-                            result.success(null)
+                            val saved = preferences().edit()
+                                .putBoolean("access_requested", true)
+                                .commit()
+                            if (saved) {
+                                result.success(null)
+                            } else {
+                                result.error(
+                                    "preference_write_failed",
+                                    "Notification settings opened, but the access state could not be saved.",
+                                    null
+                                )
+                            }
                         } catch (error: ActivityNotFoundException) {
                             result.error(
                                 "settings_unavailable",
@@ -119,9 +162,9 @@ class MainActivity : FlutterActivity() {
 
     private fun preferences() = getSharedPreferences(preferencesName, MODE_PRIVATE)
 
-    private fun clearPendingCandidates() {
+    private fun clearPendingCandidates(): Boolean {
         synchronized(HisaabNotificationListenerService.queueLock) {
-            preferences().edit().remove("pending_candidates").apply()
+            return preferences().edit().remove("pending_candidates").commit()
         }
     }
 

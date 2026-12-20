@@ -142,19 +142,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         SurfaceGroup(
           title: 'Preferences',
           children: <Widget>[
-            ListTile(
-              leading: const Icon(Icons.currency_rupee_rounded),
-              title: const Text('Default currency'),
-              subtitle: const Text(
-                'INR · ₹ · money is stored as integer paise',
-              ),
-              trailing: settings.when(
-                data: (values) =>
-                    Text((values['default_currency'] as String?) ?? 'INR'),
-                loading: () => const SizedBox.shrink(),
-                error: (error, stack) => const Icon(Icons.error_outline),
-              ),
-            ),
+            _DefaultCurrencyPreference(settings: settings),
+            const Divider(height: 1, indent: 56),
+            _DashboardPrivacyPreference(settings: settings),
+            const Divider(height: 1, indent: 56),
             _NotificationPreferences(settings: settings),
             const Divider(height: 1, indent: 56),
             _TrackingSettings(settings: settings),
@@ -481,7 +472,7 @@ class _LocalOnlyStatement extends StatelessWidget {
     padding: const EdgeInsets.all(HisaabSpacing.lg),
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(HisaabSpacing.radius),
       border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: const Row(
@@ -507,50 +498,110 @@ class _AppLockPreferences extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final enabled = settings.asData?.value['app_lock_mode'] == 'pin';
-    return ListTile(
-      leading: const Icon(Icons.lock_outline_rounded),
-      title: const Text('App lock'),
-      subtitle: Text(
-        enabled
-            ? 'PIN protection is enabled for app launch.'
-            : 'PIN protection is off.',
-      ),
-      trailing: Switch(
-        value: enabled,
-        onChanged: (value) async {
-          if (value) {
-            await _setPin(context, ref);
-          } else {
-            await _clearPin(context, ref);
-          }
-        },
-      ),
+    final storedTimeout = settings.asData?.value['app_lock_timeout_minutes'];
+    final timeout =
+        storedTimeout is int &&
+            const <int>[1, 5, 15, 30].contains(storedTimeout)
+        ? storedTimeout
+        : 5;
+    return Column(
+      children: <Widget>[
+        ListTile(
+          leading: const Icon(Icons.lock_outline_rounded),
+          title: const Text('App lock'),
+          subtitle: Text(
+            enabled
+                ? 'PIN protection locks after the selected background timeout.'
+                : 'PIN protection is off.',
+          ),
+          trailing: Switch(
+            value: enabled,
+            onChanged: (value) async {
+              if (value) {
+                await _setPin(context, ref);
+              } else {
+                await _clearPin(context, ref);
+              }
+            },
+          ),
+        ),
+        if (enabled)
+          ListTile(
+            key: const Key('app-lock-timeout-setting'),
+            contentPadding: const EdgeInsets.only(left: 56, right: 16),
+            leading: const Icon(Icons.timer_outlined),
+            title: const Text('Lock after'),
+            trailing: DropdownButton<int>(
+              key: const Key('app-lock-timeout-selector'),
+              value: timeout,
+              items: const <int>[1, 5, 15, 30]
+                  .map(
+                    (minutes) => DropdownMenuItem<int>(
+                      value: minutes,
+                      child: Text('$minutes min'),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: (minutes) async {
+                if (minutes == null) return;
+                try {
+                  final services = await ref.read(
+                    hisaabServicesProvider.future,
+                  );
+                  await services.settings.setSetting<int>(
+                    'app_lock_timeout_minutes',
+                    minutes,
+                  );
+                  ref.invalidate(localSettingsProvider);
+                } on BackendException catch (error) {
+                  if (context.mounted) showActionError(context, error);
+                } catch (error) {
+                  if (context.mounted) showActionError(context, error);
+                }
+              },
+            ),
+          ),
+      ],
     );
   }
 
   Future<void> _setPin(BuildContext context, WidgetRef ref) async {
     final controller = TextEditingController();
+    String? validationError;
     final pin = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Set a PIN'),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-          maxLength: 8,
-          decoration: const InputDecoration(labelText: '4 to 8 digits'),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Set a PIN'),
+          content: TextField(
+            controller: controller,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            maxLength: 8,
+            decoration: InputDecoration(
+              labelText: '4 to 8 digits',
+              errorText: validationError,
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (!RegExp(r'^\d{4,8}$').hasMatch(controller.text)) {
+                  setDialogState(
+                    () => validationError = 'Enter 4 to 8 digits.',
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, controller.text);
+              },
+              child: const Text('Save PIN'),
+            ),
+          ],
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Save PIN'),
-          ),
-        ],
       ),
     );
     controller.dispose();
@@ -558,7 +609,7 @@ class _AppLockPreferences extends ConsumerWidget {
     try {
       final services = await ref.read(hisaabServicesProvider.future);
       await services.localSecurity.setPin(pin);
-      ref.read(financeRevisionProvider.notifier).refresh();
+      ref.invalidate(localSettingsProvider);
       if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('App lock enabled.')));
@@ -582,7 +633,7 @@ class _AppLockPreferences extends ConsumerWidget {
     try {
       final services = await ref.read(hisaabServicesProvider.future);
       await services.localSecurity.clearPin();
-      ref.read(financeRevisionProvider.notifier).refresh();
+      ref.invalidate(localSettingsProvider);
     } on BackendException catch (error) {
       if (context.mounted) showActionError(context, error);
     } catch (error) {
@@ -614,7 +665,7 @@ class _NotificationPreferences extends ConsumerWidget {
               'budget_alerts_enabled',
               value,
             );
-            ref.read(financeRevisionProvider.notifier).refresh();
+            ref.invalidate(localSettingsProvider);
           } on BackendException catch (error) {
             if (context.mounted) showActionError(context, error);
           } catch (error) {
@@ -626,6 +677,99 @@ class _NotificationPreferences extends ConsumerWidget {
   }
 }
 
+class _DefaultCurrencyPreference extends ConsumerWidget {
+  const _DefaultCurrencyPreference({required this.settings});
+
+  static const _currencies = <String, String>{
+    'INR': 'Indian rupee · ₹',
+    'USD': 'US dollar · \$',
+    'EUR': 'Euro · €',
+    'GBP': 'Pound sterling · £',
+  };
+
+  final AsyncValue<Map<String, Object?>> settings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final values = settings.asData?.value;
+    final savedCode = values?['default_currency'];
+    final currency = savedCode is String && _currencies.containsKey(savedCode)
+        ? savedCode
+        : 'INR';
+    return ListTile(
+      leading: const Icon(Icons.currency_exchange_rounded),
+      title: const Text('Default currency'),
+      subtitle: const Text(
+        'Used for new accounts. Existing accounts keep their currency.',
+      ),
+      trailing: DropdownButton<String>(
+        key: const Key('default-currency-selector'),
+        value: currency,
+        items: _currencies.entries
+            .map(
+              (entry) => DropdownMenuItem<String>(
+                value: entry.key,
+                child: Text(entry.key),
+              ),
+            )
+            .toList(growable: false),
+        onChanged: values == null
+            ? null
+            : (value) async {
+                if (value == null) return;
+                try {
+                  final services = await ref.read(
+                    hisaabServicesProvider.future,
+                  );
+                  await services.settings.setSetting<String>(
+                    'default_currency',
+                    value,
+                  );
+                  ref.invalidate(localSettingsProvider);
+                } on BackendException catch (error) {
+                  if (context.mounted) showActionError(context, error);
+                } catch (error) {
+                  if (context.mounted) showActionError(context, error);
+                }
+              },
+      ),
+    );
+  }
+}
+
+class _DashboardPrivacyPreference extends ConsumerWidget {
+  const _DashboardPrivacyPreference({required this.settings});
+
+  final AsyncValue<Map<String, Object?>> settings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final values = settings.asData?.value;
+    return SwitchListTile(
+      secondary: const Icon(Icons.visibility_off_outlined),
+      title: const Text('Hide dashboard amounts'),
+      subtitle: const Text('Mask balances and transaction amounts on Home.'),
+      value: values?['hide_balances'] == true,
+      onChanged: values == null
+          ? null
+          : (hidden) async {
+              try {
+                final services = await ref.read(hisaabServicesProvider.future);
+                await services.settings.setSetting<bool>(
+                  'hide_balances',
+                  hidden,
+                );
+                ref.invalidate(localSettingsProvider);
+              } on BackendException catch (error) {
+                if (context.mounted) showActionError(context, error);
+              } catch (error) {
+                if (context.mounted) showActionError(context, error);
+              }
+            },
+    );
+  }
+}
+
 class _TrackingSettings extends ConsumerWidget {
   const _TrackingSettings({required this.settings});
 
@@ -633,6 +777,7 @@ class _TrackingSettings extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final settings = this.settings;
     final permission = ref.watch(notificationPermissionProvider);
     final enabled =
         settings.asData?.value['notification_tracking_enabled'] == true;
@@ -723,8 +868,14 @@ class _TrackingSettings extends ConsumerWidget {
     WidgetRef ref,
     bool value,
   ) async {
+    bool? previousEnabled;
     try {
       final services = await ref.read(hisaabServicesProvider.future);
+      previousEnabled =
+          await services.settings.getSetting<bool>(
+            'notification_tracking_enabled',
+          ) ??
+          false;
       if (value) {
         final allowed = await services.notificationTracking
             .getAllowedSourcePackages();
@@ -739,13 +890,16 @@ class _TrackingSettings extends ConsumerWidget {
         'notification_tracking_enabled',
         value,
       );
-      ref.read(financeRevisionProvider.notifier).refresh();
+      ref.invalidate(localSettingsProvider);
+      ref.invalidate(notificationPermissionProvider);
     } catch (error) {
       Object reportableError = error;
       try {
-        final services = await ref.read(hisaabServicesProvider.future);
-        if (value) {
-          await services.notificationTracking.setTrackingEnabled(false);
+        if (previousEnabled != null) {
+          final services = await ref.read(hisaabServicesProvider.future);
+          await services.notificationTracking.setTrackingEnabled(
+            previousEnabled,
+          );
         }
       } catch (rollbackError) {
         reportableError = StateError(
@@ -825,7 +979,8 @@ class _TrackingSettings extends ConsumerWidget {
           false,
         );
       }
-      ref.read(financeRevisionProvider.notifier).refresh();
+      ref.invalidate(localSettingsProvider);
+      ref.invalidate(notificationPermissionProvider);
     } on BackendException catch (error) {
       if (context.mounted) showActionError(context, error);
     } catch (error) {
@@ -847,7 +1002,6 @@ class _TrackingSettings extends ConsumerWidget {
     try {
       final services = await ref.read(hisaabServicesProvider.future);
       await services.notificationTracking.openSettings();
-      ref.invalidate(notificationPermissionProvider);
     } on BackendException catch (error) {
       if (context.mounted) showActionError(context, error);
     } catch (error) {
