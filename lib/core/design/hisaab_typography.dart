@@ -3,14 +3,22 @@ import 'package:flutter/material.dart';
 abstract final class HisaabTypography {
   static TextTheme build(ColorScheme colors) {
     return TextTheme(
+      displaySmall: TextStyle(
+        fontSize: 34,
+        fontWeight: FontWeight.w700,
+        color: colors.onSurface,
+        height: 1.1,
+        letterSpacing: -0.5,
+      ),
       headlineSmall: TextStyle(
-        fontSize: 24,
+        fontSize: 28,
         fontWeight: FontWeight.w700,
         color: colors.onSurface,
         height: 1.2,
+        letterSpacing: -0.3,
       ),
       titleLarge: TextStyle(
-        fontSize: 20,
+        fontSize: 21,
         fontWeight: FontWeight.w600,
         color: colors.onSurface,
         height: 1.25,
@@ -31,6 +39,12 @@ abstract final class HisaabTypography {
         fontSize: 14,
         fontWeight: FontWeight.w600,
         color: colors.onSurface,
+      ),
+      labelSmall: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: colors.onSurfaceVariant,
+        letterSpacing: 0.4,
       ),
     ).apply(fontFamily: 'Roboto');
   }

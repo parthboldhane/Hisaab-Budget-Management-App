@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/domain/backend_errors.dart';
 import '../../../core/domain/ledger_models.dart';
+import '../../../core/design/hisaab_spacing.dart';
 
 String monthPeriodKey(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-'
@@ -89,14 +90,14 @@ class SurfaceGroup extends StatelessWidget {
       color: colors.surface,
       shape: RoundedRectangleBorder(
         side: BorderSide(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(HisaabSpacing.radius),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
             child: Row(
               children: <Widget>[
                 Expanded(

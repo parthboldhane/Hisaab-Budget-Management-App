@@ -12,6 +12,7 @@ class AppBottomNavigation extends StatelessWidget {
   Widget build(BuildContext context) {
     return NavigationBar(
       key: navigationKey,
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       selectedIndex: navigationShell.currentIndex,
       onDestinationSelected: (index) {
         navigationShell.goBranch(
