@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisaab/core/application/finance_services.dart';
 import 'package:hisaab/core/data/android_local_adapters.dart';
@@ -96,6 +98,38 @@ void main() {
     expect(await security.authenticate('0000'), isFalse);
     await security.clearPin();
     expect(await security.authenticate('1234'), isFalse);
+  });
+
+  test('local settings survive closing and reopening the database', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'hisaab-settings-persistence-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(p.join(directory.path, 'settings.sqlite'));
+
+    await database.close();
+    database = AppDatabase(NativeDatabase(file));
+    repository = DriftHisaabRepository(database);
+    await repository.setSetting<String>('default_currency', 'USD');
+    await repository.setSetting<String>('theme_mode', 'dark');
+    await repository.setSetting<bool>('hide_balances', true);
+    await repository.setSetting<int>('app_lock_timeout_minutes', 15);
+    await repository.setSetting<bool>('notification_tracking_enabled', false);
+    await database.close();
+
+    database = AppDatabase(NativeDatabase(file));
+    repository = DriftHisaabRepository(database);
+    expect(await repository.getSetting<String>('default_currency'), 'USD');
+    expect(await repository.getSetting<String>('theme_mode'), 'dark');
+    expect(await repository.getSetting<bool>('hide_balances'), isTrue);
+    expect(await repository.getSetting<int>('app_lock_timeout_minutes'), 15);
+    expect(
+      await repository.getSetting<bool>('notification_tracking_enabled'),
+      false,
+    );
+    await database.close();
+    database = AppDatabase.forTesting();
+    repository = DriftHisaabRepository(database);
   });
 
   test(
