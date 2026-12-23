@@ -16,7 +16,7 @@
 <p align="center">
   <strong>HISAAB</strong><br>
   <em>Your money, clearly.</em><br>
-  <code>App icon artwork — finalized icon to be added</code>
+  <img src="./android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="HISAAB app icon with an off-white H monogram and violet growth arrow on a charcoal background" width="144">
 </p>
 
 <p align="center">
