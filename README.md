@@ -11,6 +11,20 @@
 >
 > If updating from the earlier debug preview, Android may require uninstalling it first. Uninstalling deletes local app data, so back up anything important beforehand.
 
+## HISAAB
+
+<p align="center">
+  <strong>HISAAB</strong><br>
+  <em>Your money, clearly.</em><br>
+  <code>App icon artwork — finalized icon to be added</code>
+</p>
+
+<p align="center">
+  <a href="https://github.com/parthboldhane/Hisaab-Budget-Management-App/actions/workflows/ci.yml">
+    <img src="https://github.com/parthboldhane/Hisaab-Budget-Management-App/actions/workflows/ci.yml/badge.svg?branch=master" alt="Flutter CI status">
+  </a>
+</p>
+
 HISAAB is a practical personal finance and budget management app for recording income, expenses, transfers, savings goals, and spending plans. It gives users a clear view of their finances from a locally stored ledger, without requiring an online account or a backend.
 
 The app is Android-first and offline-first. Financial records, preferences, reports, and review queues are stored on the device. Features described below are based on the current implementation; optional integrations and open product decisions are called out separately.
@@ -39,32 +53,32 @@ The screenshots below are from the supplied Android app captures. The images are
 ### Home and quick entry
 
 <p align="center">
-  <img src="./screenshots/Screenshot_20261223-153430_HISAAB.png" alt="Home dashboard with monthly balance, totals, and spending plan" width="260">
-  <img src="./screenshots/Screenshot_20261223-153433_HISAAB.png" alt="Quick add sheet with expense, income, and transfer options" width="260">
+  <img src="./screenshots/Screenshot_20261223-153430_HISAAB.png" alt="Home dashboard with monthly balance, totals, and spending plan" width="240">
+  <img src="./screenshots/Screenshot_20261223-153433_HISAAB.png" alt="Quick add sheet with expense, income, and transfer options" width="240">
 </p>
 <p align="center"><em>Monthly dashboard and spending overview</em> &nbsp; · &nbsp; <em>Quick entry choices</em></p>
 
 ### Ledger and insights
 
 <p align="center">
-  <img src="./screenshots/Screenshot_20261223-153436_HISAAB.png" alt="Transaction search, filters, CSV actions, and a ledger entry" width="260">
-  <img src="./screenshots/Screenshot_20261223-153439_HISAAB.png" alt="Monthly insights with totals, income and expenses, and category breakdown" width="260">
+  <img src="./screenshots/Screenshot_20261223-153436_HISAAB.png" alt="Transaction search, filters, CSV actions, and a ledger entry" width="240">
+  <img src="./screenshots/Screenshot_20261223-153439_HISAAB.png" alt="Monthly insights with totals, income and expenses, and category breakdown" width="240">
 </p>
 <p align="center"><em>Transaction history and filters</em> &nbsp; · &nbsp; <em>Period report and spending breakdown</em></p>
 
 ### Budgets and account preferences
 
 <p align="center">
-  <img src="./screenshots/Screenshot_20261223-153442_HISAAB.png" alt="Budgets screen showing allocation groups, a savings goal, and recurring plans" width="260">
-  <img src="./screenshots/Screenshot_20261223-153453_HISAAB.png" alt="Profile screen with theme, account, category, payment method, and currency settings" width="260">
+  <img src="./screenshots/Screenshot_20261223-153442_HISAAB.png" alt="Budgets screen showing allocation groups, a savings goal, and recurring plans" width="240">
+  <img src="./screenshots/Screenshot_20261223-153453_HISAAB.png" alt="Profile screen with theme, account, category, payment method, and currency settings" width="240">
 </p>
 <p align="center"><em>Allocation plans, savings progress, and recurring reminders</em> &nbsp; · &nbsp; <em>Profile and account preferences</em></p>
 
 ### Privacy, tracking, and local files
 
 <p align="center">
-  <img src="./screenshots/Screenshot_20261223-153458_HISAAB.png" alt="Privacy preferences for masking, alerts, notification tracking, SMS status, and app lock" width="260">
-  <img src="./screenshots/Screenshot_20261223-153500_HISAAB.png" alt="Local data options for CSV export, backup, restore, and local-only storage" width="260">
+  <img src="./screenshots/Screenshot_20261223-153458_HISAAB.png" alt="Privacy preferences for masking, alerts, notification tracking, SMS status, and app lock" width="240">
+  <img src="./screenshots/Screenshot_20261223-153500_HISAAB.png" alt="Local data options for CSV export, backup, restore, and local-only storage" width="240">
 </p>
 <p align="center"><em>Privacy preferences and optional tracking controls</em> &nbsp; · &nbsp; <em>Local export and backup options</em></p>
 
